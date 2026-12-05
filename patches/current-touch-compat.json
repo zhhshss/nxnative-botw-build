@@ -1,12 +1,17 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "d82e8a2aafc3e21b39bb3a977a788ba260889a3cc49a2b17e4287a3306521ed5",
+  "patch_sha256": "76867a28c6fab40691e0b1e5c3c2d79ab125d44ab51b8bade0056bc7fc7cf243",
   "files": [
     {
       "path": "dm/gfx/nvn/hle_nvn.c",
       "before_sha256": "6c53455e9cdc4169c00b65aefda5f86d7dade0b4c7c435f4bf22cf2dac5d7e82",
       "after_sha256": "9c32a53f45a9dcd34bf4634718a6dc2468f344ae35cf35437999c7f2994a0970"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_capture.inc",
+      "before_sha256": "6bb3e035976ce115a77eca3541d21bbd7ebb0a089ca1fbaaa7cdc3966d33c911",
+      "after_sha256": "d25dbdfcca541ab3fa8d85ef4759816e9ebf768269a7a309eeb6568be5235d55"
     },
     {
       "path": "dm/gfx/nvn/nvn_fstep.h",

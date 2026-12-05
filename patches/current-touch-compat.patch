@@ -68,6 +68,19 @@ index 3d1d9ba..79eeb4c 100644
      if (o->presents % 1800 == 0) {   // game time against real time (1.000 = normal speed; lower when a device cannot hold 20 fps or after long stalls)
          uint64_t vs = __atomic_load_n((uint64_t *)(dm_fps_state + 0x30), __ATOMIC_RELAXED) + fixed_sum, t = now_ns();
          if (t0) LOG("[nvn] frame step: game time %.2f s in %.2f s (%.3f of real time); held 1 / 2 / 3 vsyncs %llu / %llu / %llu frames, %llu late, %llu vsyncs paid back, %.0f dropped, %llu up / %llu down (%llu probes, %llu failed trials)",
+diff --git a/dm/gfx/nvn/nvn_capture.inc b/dm/gfx/nvn/nvn_capture.inc
+index 3d64318..f35eb49 100644
+--- a/dm/gfx/nvn/nvn_capture.inc
++++ b/dm/gfx/nvn/nvn_capture.inc
+@@ -462,7 +462,7 @@ static int cap_digest(const tex_t *t, uint8_t md[32], uint64_t *bytes, uint32_t
+     CC_SHA256(b.contents, (CC_LONG)n, md);
+     if (pix) cap_buf_put(pix, b.contents, n);
+     *bytes = n; *w = (uint32_t)mt.width; *hh = (uint32_t)mt.height; *pf = (uint32_t)mt.pixelFormat;
+-    if (png) shot(mt, png, 0, NULL);
++    if (png) shot(mt, png, 0, NULL, 0);
+     return 1;
+ }
+ static void cap_hex(const uint8_t *md, char out[65]) { for (int i = 0; i < 32; i++) snprintf(out + 2 * i, 3, "%02x", md[i]); }
 diff --git a/dm/gfx/nvn/nvn_fstep.h b/dm/gfx/nvn/nvn_fstep.h
 index 9f80c4e..0ca553e 100644
 --- a/dm/gfx/nvn/nvn_fstep.h
