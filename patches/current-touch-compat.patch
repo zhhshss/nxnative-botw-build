@@ -291,10 +291,18 @@ index 9f80c4e..0ca553e 100644
      return s->step;
  }
 diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
-index 818c6a9..5fb2073 100644
+index 818c6a9..3e31be6 100644
 --- a/dm/gfx/nvn/nvn_mtl.m
 +++ b/dm/gfx/nvn/nvn_mtl.m
-@@ -683,6 +683,10 @@ static void defer_reset(void); static void defer_fallback(void);
+@@ -37,6 +37,7 @@ static int framegen_ui_canvas(void);
+ #include "nvn_timestamp.h"
+ #include "dmsh_chain.h"   // DMSH_CHAIN: the translation chain version of the B shader library expected by this source tree, one for every game (beside this file, tools/dmsh_chain.py --header)
+ #include "game_profile.h"   // game profile constants (profile id, the profile's switches)
++extern int dm_movie_playing(void) __attribute__((weak_import));   // hle_movie.c, absent from standalone graphics tests
+ int dm_aspect_native(void); float dm_aspect_ratio(void); float dm_aspect_custom_ratio(void);   // hle_aspect.c
+ float dm_aspect_hud_offset(int right);
+ int dm_aspect_region(int controls, float rect[4]);
+@@ -683,6 +684,10 @@ static void defer_reset(void); static void defer_fallback(void);
  typedef struct { int kind; volatile uint32_t *val; uint32_t mode, v; uint64_t addr; uint32_t type; void *vis; uint32_t seg; } post_op;   // vis: the visibility slot table for kind 3, the readback for kind 4; seg: the segment it was encoded in (sub_cut)
  static void mirror_rb_land(void *m);   // kind 4: a GPU copy's bytes read back into the destination texture's storage (mirror_readback)
  static uint32_t g_seg;   // Index of the segment being encoded in this submission (0 until the first sub_cut)
@@ -305,7 +313,7 @@ index 818c6a9..5fb2073 100644
  typedef struct seg_clk seg_clk; static seg_clk *g_sclk; static void seg_clk_put(seg_clk *c);   // Counter timestamps by segment (see gpu_ticks)
  // ---------- Conditional rendering (profile render_cond) ----------
  // SetRenderEnableConditional(mode, rec) enables rendering if the 64-bit counter of the report at rec equals (RENDER_IF_EQUAL) or differs from (RENDER_IF_NOT_EQUAL) the one at
-@@ -860,7 +864,7 @@ void mtl_prepare(void) {
+@@ -860,7 +865,7 @@ void mtl_prepare(void) {
      if (!g_warm_started && prepare_on()) { mtl_init(); shmap_load(); }
  }
  void mtl_sub_begin(void) {
@@ -314,7 +322,7 @@ index 818c6a9..5fb2073 100644
      defer_drain();
      defer_reset();
      mtl_prepare();   // done by then in the submit entry; the replay tool (nvn_replay) reaches it here
-@@ -1598,6 +1602,7 @@ uint64_t mtl_sub_commit(void) {
+@@ -1598,6 +1603,7 @@ uint64_t mtl_sub_commit(void) {
      pthread_mutex_unlock(&g_post_mu);
      [o addFeedbackHandler:^(id<MTL4CommitFeedback> cb) {
          gpu_tag_done(gpu_f, cb.GPUStartTime, cb.GPUEndTime);
@@ -322,7 +330,7 @@ index 818c6a9..5fb2073 100644
          if (ws_on()) ws_fb(fence, cb.GPUEndTime);
          uint64_t c0 = 0, c1 = 0; if (seg_ts()) { c0 = gpu_s_guest_ns(cb.GPUStartTime); c1 = gpu_s_guest_ns(cb.GPUEndTime); }
          if (cb.error) { atomic_store(&g_last_commit_error, 1); static int n, nv; int victim = [cb.error.description containsString:@"InnocentVictim"]; if (victim ? nv++ < 1 : n++ < 8) MLOG("[RED] command buffer error details fence=%llu: %s | GPU %.3f→%.3f", (unsigned long long)fence, cb.error.description.UTF8String, cb.GPUStartTime, cb.GPUEndTime); if (!victim) MLOG("[RED] state of the failed submission fence=%llu: %s", (unsigned long long)fence, cctx.UTF8String); MLOG("[RED] command buffer execution error: %s", cb.error.localizedDescription.UTF8String); }
-@@ -1609,6 +1614,7 @@ uint64_t mtl_sub_commit(void) {
+@@ -1609,6 +1615,7 @@ uint64_t mtl_sub_commit(void) {
      if (g_gp_state == 1 && !gp_active()) { int gn = g_gp_n; gp_lab *gl = malloc(sizeof(gp_lab) * (gn ? gn : 1)); memcpy(gl, g_gp_lab, sizeof(gp_lab) * gn); uint64_t gf = g_gp_frame; g_gp_state = 2; atomic_store(&g_gp_busy, 1);
          [o addFeedbackHandler:^(id<MTL4CommitFeedback> f) { (void)f; gp_report(gn, gl, gf); }]; }
      [g_cb endCommandBuffer];
@@ -330,7 +338,7 @@ index 818c6a9..5fb2073 100644
      rec_commit(g_cb, o);
      rec_signal(g_ev, fence);
      rec_drain();
-@@ -3362,7 +3368,7 @@ static int g_enc_mode;          // How the current encoder was opened (rp_begin_
+@@ -3362,7 +3369,7 @@ static int g_enc_mode;          // How the current encoder was opened (rp_begin_
  static int g_geo_omit_colors, g_enc_geo_nocolor;
  static int g_rt_range_active, g_rt_range_pending;
  static int g_rt_merged;         // The current pass has already been continued (at least one same-target SetRenderTargets was merged in)
@@ -339,7 +347,7 @@ index 818c6a9..5fb2073 100644
  static int g_defer_replaying;
  static void fz_end(void);   // Wrap-up of the readable-tile pass merge (defined before draw)
  static void defer_fallback(void);
-@@ -5061,7 +5067,7 @@ static void bare_dims(NSUInteger *w, NSUInteger *h) {
+@@ -5061,7 +5068,7 @@ static void bare_dims(NSUInteger *w, NSUInteger *h) {
  static int prog_swrites(NvProg *pr) {
      int w = 0;
      for (int st = 0; pr && st < 6; st++) { __unsafe_unretained NvShader *sh = pr->sh[st]; if (!sh) continue;
@@ -348,7 +356,7 @@ index 818c6a9..5fb2073 100644
      return w;
  }
  static void order_note(NvProg *pr) {   // after each draw of the pass: does it read memory in a stage after the vertex stage (anything bound there but samplers and driver data)
-@@ -7265,7 +7271,7 @@ static int img_atomic_ok(id<MTLTexture> t, const nvn_rbind *b) {
+@@ -7265,7 +7272,7 @@ static int img_atomic_ok(id<MTLTexture> t, const nvn_rbind *b) {
      return pf_r32i(t.pixelFormat) && tex_atomic_capable(base) && t.textureType == (MTLTextureType)b->dtt && t.sampleCount == 1;
  }
  // Snapshot substitution for same-pass feedback sampling (registered by fb_prepare, used by encode_args; see the notes before draw)
@@ -357,7 +365,7 @@ index 818c6a9..5fb2073 100644
  static __unsafe_unretained id<MTLTexture> g_fb_src[4]; static __strong id<MTLTexture> g_fb_use[4]; static uint64_t g_fb_rid[4];
  static uint8_t g_args_dirty[6] = {1, 1, 1, 1, 1, 1};
  static uint64_t g_args_reg_seen, g_args_dirty_seen, g_args_ser_seen;
-@@ -7898,11 +7904,12 @@ static int ds_scan(const uint8_t *p, ds_st *ds, int depth) {
+@@ -7898,11 +7905,12 @@ static int ds_scan(const uint8_t *p, ds_st *ds, int depth) {
  static const uint8_t *g_exec_cur;   // The op currently being replayed (inclusive)
  static void sd_need(sd_att *t, int why) { if (!t->state) { t->state = 1; t->why = (uint8_t)why; } }   // why: 1 a draw reads it as a texture 2 as an attachment, drawn before cleared 3 copy 4 texture clear 5 scanned to the end undecided 6 no start point / index unavailable
  static int sdx_decide(uint8_t st[SD_ATT_MAX]);   // Store lookahead decision (for the index see mtl_sub_index)
@@ -371,7 +379,7 @@ index 818c6a9..5fb2073 100644
      else for (int i = 0; i < g_nsd; i++) sd_need(&g_sd[i], 6);   // Pass ended outside the list / index unavailable: always write back
      for (int i = 0; i < g_nsd; i++) {
          sd_att *t = &g_sd[i]; int udc_dead = udc_on() && t->load && !t->wrote;
-@@ -9354,7 +9361,7 @@ void ms_after(void) {
+@@ -9354,7 +9362,7 @@ void ms_after(void) {
  // a fresh snapshot for each took the Mac's GPU time from about 4 to 28 ms a frame, reuse until a barrier needs about ten a frame (GPU time within the noise of none).
  // DM_NVN_FB_SNAP=0 none, all a fresh snapshot for every draw sampling an attachment of its pass (diagnostic)
  static int g_fb_mode = -1;   // 0 none, 1 writers with reuse until a barrier, 2 every sampling draw, fresh
@@ -380,7 +388,7 @@ index 818c6a9..5fb2073 100644
  static uint64_t g_fb_pass = UINT64_MAX; static uint32_t g_fb_wmask, g_fb_rmask;   // the current Metal render pass: color attachments written so far, sampled directly
  typedef struct { uint64_t ser, bar, sub; int lv, sl; __strong id<MTLTexture> snap; } fb_cache_t;
  static fb_cache_t g_fbc[8]; static int g_fbc_next;
-@@ -10194,6 +10201,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
+@@ -10194,6 +10202,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
      if (!mdx_on && ((di && di->mdi_cnt && !mdi_live(di->mdi_cnt, di->mdi_i)) || (dw && dw->mdi_cnt && !mdi_live(dw->mdi_cnt, dw->mdi_i)))) return;   // past the multi-draw's count
      if (mdx_on && mdx_next(dw, di)) return;   // the next draw of a masked multi-draw: only the draw is encoded
      g_mdxc.next = NULL;
@@ -388,7 +396,7 @@ index 818c6a9..5fb2073 100644
      if (!S.prog) { RED_ONCE(18, "no program bound before the draw"); PD("Z %llu draw skipped: no program bound", g_stat_pass + !g_enc); return; }
      __unsafe_unretained NvProg *pr = g_geo_program ? g_geo_program : prog_get(S.prog);
      image_prepare(pr, 0x1f);
-@@ -10282,7 +10290,8 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
+@@ -10282,7 +10291,8 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
      // The deferral decision comes after hoist_try: hoisted pure-clear render passes are skipped in the lookahead, and only then can P's same-target continuation segment be recognized
      if (!g_enc && tbdr_on() && !g_geo_program && !defer_has_in_p() && !g_defer_replaying && !g_fz.active && !g_fz_checking && g_exec_next) { defer_try(dw, di); if (g_defer_cur->active && g_defer_cur->in_p) return; }
      if (!g_enc && tbdr_on() && !g_fz_checking && !g_geo_program) fuse_try();   // Readable tile render pass merge is on by default; when the structure / same-pixel proof does not hold it still falls back to a normal render pass, and it is not re-entered during the CHECK redraw
@@ -398,7 +406,7 @@ index 818c6a9..5fb2073 100644
      int need = g_enc || !tbdr_on() ? 3 : pass_ds_need(), mode = defer_q_draw ? 0 : need == 0 ? 2 : need == 2 ? 3 : need == 1 ? 4 : 0;   // 2 attach neither, 3 attach stencil only, 4 attach depth only
      int skip_d = mode != 0;
      if (!g_enc) { g_fd_dw = dw; g_fd_di = di; }
-@@ -11236,12 +11245,14 @@ int mtl_fps_target(void) { static int env = -2; if (env == -2) { const char *e =
+@@ -11236,12 +11246,14 @@ int mtl_fps_target(void) { static int env = -2; if (env == -2) { const char *e =
  // recorded a copy from it (main+0x305e64, frame start) and before that frame's submit had even returned: the host was building pipelines inside the submit for 300 ms, and committed the
  // copy only at its end, so the subtitle band's gradient (BC3, 32x512) came out as the next texture's blocks. Committed at the first pass boundary, the copies run while the host encodes the rest
  static int cut_draws(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_NVN_CUT"); v = e ? atoi(e) : 64; MLOG("segmented submission: a segment is submitted between passes every %d draws (DM_NVN_CUT, 0 = off)", v); } return v; }
@@ -418,7 +426,7 @@ index 818c6a9..5fb2073 100644
      if (g_cut_copy) g_copy_cuts++;
      g_cut_copy = 0;
      if (g_blit) { enc_b_end(g_blit); g_blit = nil; }
-@@ -11252,11 +11263,13 @@ static void sub_cut(void) {
+@@ -11252,11 +11264,13 @@ static void sub_cut(void) {
      MTL4CommitOptions *o = [MTL4CommitOptions new];
      [o addFeedbackHandler:^(id<MTL4CommitFeedback> cb) {
          gpu_tag_done(f, cb.GPUStartTime, cb.GPUEndTime);
@@ -432,7 +440,7 @@ index 818c6a9..5fb2073 100644
      rec_commit(g_cb, o);
      if (rec_on()) rec_publish();   // the segment reaches the encode thread now, not when its block of records fills
      g_cb = rec_cb_new();
-@@ -11264,6 +11277,31 @@ static void sub_cut(void) {
+@@ -11264,6 +11278,31 @@ static void sub_cut(void) {
      g_cut_draw0 = g_stat_draw;
      if (!g_cuts++) MLOG("segmented submission: first segment submitted at frame %llu pass %llu", (unsigned long long)f, (unsigned long long)g_stat_pass);
  }
@@ -464,7 +472,7 @@ index 818c6a9..5fb2073 100644
  uint64_t mtl_cut_count(void) { return g_cuts; }
  uint64_t mtl_copy_cut_count(void) { return g_copy_cuts; }
  
-@@ -11478,6 +11516,8 @@ void mtl_exec(const uint8_t *p) {
+@@ -11478,6 +11517,8 @@ void mtl_exec(const uint8_t *p) {
                  PD("Y update_ub cmd=%p src=%#llx dst=%#llx bytes=%llu f=%g,%g,%g,%g", p, (unsigned long long)((const uint8_t *)a + 16), (unsigned long long)d, (unsigned long long)n,
                     n >= 4 ? ((const float *)((const uint8_t *)a + 16))[0] : 0.f, n >= 8 ? ((const float *)((const uint8_t *)a + 16))[1] : 0.f, n >= 12 ? ((const float *)((const uint8_t *)a + 16))[2] : 0.f, n >= 16 ? ((const float *)((const uint8_t *)a + 16))[3] : 0.f); mtl_sub_update((const uint8_t *)a + 16, d, n); break; }
              case OP_SET_RT: {
@@ -473,6 +481,284 @@ index 818c6a9..5fb2073 100644
                  seated_dock_finish();
                  const p_set_rt *r = a;
                  PD("Y set_rt cmd=%p same=%d open=%d previous_pass=%llu colors=%d depth=%llu", p, R.has_rt && rt_same(&R.rt, r), g_enc != nil,
+@@ -11624,15 +11665,15 @@ void mtl_res_counts(uint32_t tick, const char *why) {
+ #define SHOTQ_MAX 8
+ static struct { uint64_t frame; char path[1024]; } g_shotq[SHOTQ_MAX]; static int g_nshotq;
+ static pthread_mutex_t g_shotq_mu = PTHREAD_MUTEX_INITIALIZER;
+-static int present_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4]);
++static int present_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4], int movie);
+ enum { PRESENT_FAILED, PRESENT_STANDARD, PRESENT_METALFX };
+-static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, void (^done)(int));
+-static int present_offscreen_wait(id<MTLTexture> src, const int crop[4], id<MTLTexture> out);
++static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, int movie, void (^done)(int));
++static int present_offscreen_wait(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, int movie);
+ // Game picture needed by the whole-window screenshot (front end window_shot; no longer does drawViewHierarchy on a Metal layer with the display link attached): at the next present, the present thread draws the same frame
+ // with the same encoding as the present into an offscreen texture of the view's size, and after the GPU finishes hands out a CGImage in the completion callback. Guarded by g_shotq_mu
+ static void (^g_grab_cb)(CGImageRef img);
+ void mtl_grab_next_present(void (^cb)(CGImageRef img)) { pthread_mutex_lock(&g_shotq_mu); g_grab_cb = [cb copy]; pthread_mutex_unlock(&g_shotq_mu); }
+-static void grab_present(id<MTLTexture> src, const int crop[4], CGSize sz) {
++static void grab_present(id<MTLTexture> src, const int crop[4], CGSize sz, int movie) {
+     pthread_mutex_lock(&g_shotq_mu); void (^cb)(CGImageRef) = g_grab_cb; g_grab_cb = nil; pthread_mutex_unlock(&g_shotq_mu);
+     if (!cb) return;
+     size_t w = (size_t)sz.width, h = (size_t)sz.height, row = w * 4;
+@@ -11653,10 +11694,10 @@ static void grab_present(id<MTLTexture> src, const int crop[4], CGSize sz) {
+             CGImageRelease(img); CGContextRelease(ctx); CGColorSpaceRelease(cs); }];
+         [cb2 commit];
+     };
+-    if (g_q4) { if (!present_offscreen_m4(src, crop, out, readback)) cb(NULL); }
++    if (g_q4) { if (!present_offscreen_m4(src, crop, out, movie, readback)) cb(NULL); }
+     else {
+         id<MTLCommandBuffer> draw = q_cb();
+-        if (!present_encode(draw, src, out, crop)) { cb(NULL); return; }
++        if (!present_encode(draw, src, out, crop, movie)) { cb(NULL); return; }
+         [draw addCompletedHandler:^(id<MTLCommandBuffer> c) { readback(c.status == MTLCommandBufferStatusCompleted); }]; [draw commit];
+     }
+ }
+@@ -11668,7 +11709,7 @@ void dm_gfx_shot_at(long k, const char *path) {
+ }
+ // DM_NVN_SHOT_OUT=WIDTHxHEIGHT (for picture quality metrics): the present-frame screenshot instead captures the result "upscaled to this resolution by the present pass", i.e. the picture the player sees on a screen
+ // of that size (with DM_PRESENT_UPSCALE=metalfx through MetalFX, on the Metal 4 queue: present_offscreen_m4); screen=0 (texture dump) is unaffected
+-static void shot(id<MTLTexture> src, const char *path, int screen, const int crop[4]) {
++static void shot(id<MTLTexture> src, const char *path, int screen, const int crop[4], int movie) {
+     static int out_w = -1, out_h;
+     if (out_w < 0) {
+         out_w = 0;
+@@ -11681,8 +11722,8 @@ static void shot(id<MTLTexture> src, const char *path, int screen, const int cro
+         d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; d.storageMode = MTLStorageModePrivate;
+         id<MTLTexture> out = [g_dev newTextureWithDescriptor:d];
+         if (!out) { MLOG("[RED] cannot create the screenshot output texture %dx%d", out_w, out_h); return; }
+-        if (g_q4) { if (!present_offscreen_wait(src, crop, out)) return; }
+-        else { id<MTLCommandBuffer> cb = q_cb(); if (!present_encode(cb, src, out, crop)) return; [cb commit]; [cb waitUntilCompleted]; }
++        if (g_q4) { if (!present_offscreen_wait(src, crop, out, movie)) return; }
++        else { id<MTLCommandBuffer> cb = q_cb(); if (!present_encode(cb, src, out, crop, movie)) return; [cb commit]; [cb waitUntilCompleted]; }
+         read = out;
+     }
+     if (read.pixelFormat != MTLPixelFormatRGBA8Unorm && read.pixelFormat != MTLPixelFormatRGBA8Unorm_sRGB &&
+@@ -11859,7 +11900,7 @@ static void td_dump(void) {
+         if (e.count > 4) { snprintf(path, sizeof path, g_td_path, 0); char *dot = strrchr(path, '.'); char ext[16] = ""; if (dot) { strlcpy(ext, dot, sizeof ext); *dot = 0; }
+             char tail[64]; snprintf(tail, sizeof tail, "_s%03d_%llu_%lu%s", [e[4] intValue], (unsigned long long)ser, (unsigned long)lv, ext); strlcat(path, tail, sizeof path); }   // TEXSNAP copy
+         MLOG("[texdump] ser=%llu lv=%lu layer %lu format %lu %lux%lu", ser, (unsigned long)lv, (unsigned long)sl, (unsigned long)t.pixelFormat, (unsigned long)w, (unsigned long)h);
+-        shot(o, path, 0, NULL);
++        shot(o, path, 0, NULL, 0);
+     }
+     [g_td_list removeAllObjects];
+ }
+@@ -12132,6 +12173,18 @@ static MTLViewport present_viewport(double cw, double ch, double dw, double dh)
+     if (fabs((dw / dh) / (cw / ch) - 1) < 0.01) vp = (MTLViewport){0, 0, dw, dh, 0, 1};
+     return vp;
+ }
++// The native viewport expects camera/UI compensation. BOTW's decoded movies
++// are authored in 16:9 and already rendered into the game canvas.
++static MTLViewport present_frame_viewport(double cw, double ch, double dw, double dh, int movie) {
++    if (!dm_aspect_native()) return present_viewport(cw, ch, dw, dh);
++    float region[4];
++    if (dm_aspect_region(1, region)) return (MTLViewport){0, 0, dw, dh, 0, 1};   // Seated's picture and controls already share the canvas.
++    if (movie) return present_viewport(16, 9, dw, dh);
++    float ratio = dm_aspect_custom_ratio();
++    if (ratio <= 0) return (MTLViewport){0, 0, dw, dh, 0, 1};
++    double w = fmin(dw, dh * ratio), h = w / ratio;
++    return (MTLViewport){floor((dw - w) / 2), floor((dh - h) / 2), round(w), round(h), 0, 1};
++}
+ // The valid source rectangle of a present (x, y, width, height; the crop of nvnWindowSetCrop, zero = the whole texture); 0 when it lies outside the texture
+ static int present_crop_rect(id<MTLTexture> src, const int crop[4], NSUInteger r[4]) {
+     r[0] = 0; r[1] = 0; r[2] = src.width; r[3] = src.height;
+@@ -12142,7 +12195,7 @@ static int present_crop_rect(id<MTLTexture> src, const int crop[4], NSUInteger r
+     }
+     r[0] = crop[0]; r[1] = crop[1]; r[2] = crop[2]; r[3] = crop[3]; return 1;
+ }
+-static int present_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4]) {
++static int present_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4], int movie) {
+     NSUInteger r[4]; if (!present_crop_rect(src, crop, r)) return 0;
+     NSUInteger cx = r[0], cy = r[1], cw = r[2], ch = r[3];
+     static uint64_t last_crop[8]; uint64_t meta[8] = {src.width, src.height, cx, cy, cw, ch, dst.width, dst.height};
+@@ -12154,12 +12207,7 @@ static int present_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTex
+     // Keep the game picture's aspect ratio and center it, leaving black bars in the rest (no stretching when the screen ratio differs from the game's, e.g. iPhone about 19.5:9 versus the game's 16:9);
+     // when the ratio difference is < 1% (the remainder from the game width being a multiple of 8 in the full-screen setup, e.g. 1952x900 versus 2868x1320 differs by 0.17%) fill directly, leaving no few-pixel border
+     double dw = dst.width, dh = dst.height;
+-    MTLViewport vp = present_viewport(cw, ch, dw, dh);
+-    if (dm_aspect_native()) {
+-        float region[4],cr = dm_aspect_region(1,region) ? 0 : dm_aspect_custom_ratio();
+-        if (cr > 0) { double w = fmin(dw, dh * cr), h = w / cr; vp = (MTLViewport){floor((dw - w) / 2), floor((dh - h) / 2), round(w), round(h), 0, 1}; }
+-        else vp = (MTLViewport){0, 0, dw, dh, 0, 1};   // native display: the camera holds the wide view, the canvas is stretched (UI squeezed in draw)
+-    }
++    MTLViewport vp = present_frame_viewport(cw, ch, dw, dh, movie);
+     int full = vp.originX == 0 && vp.originY == 0 && vp.width == dw && vp.height == dh;
+     static double last_vp[4];   // Log one line when the viewport changes (used by the real-device screen-level acceptance screen_check.py to check the aspect ratio)
+     if (memcmp(last_vp, &vp, sizeof last_vp)) { memcpy(last_vp, &vp, sizeof last_vp);
+@@ -12293,16 +12341,11 @@ static void scene_upscale_prepare(NvProg *pr, const p_draw *dw, const p_draw_idx
+ }
+ // The present pass: src's valid rectangle drawn into dst (the drawable, or a screenshot's texture) as present_encode draws it, through MetalFX first where fx_encode takes it
+ // (fx: the scaler state to use, nil = bilinear). uvb: the pass's crop constants (one buffer per present allocator, written by the CPU)
+-static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4], id<MTLBuffer> uvb, fx_state *fx) {
++static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst, const int crop[4], id<MTLBuffer> uvb, fx_state *fx, int movie) {
+     NSUInteger r[4]; if (!present_crop_rect(src, crop, r)) return 0;
+     present_pipeline(dst.pixelFormat);
+     double dw = dst.width, dh = dst.height;
+-    MTLViewport vp = present_viewport(r[2], r[3], dw, dh);
+-    if (dm_aspect_native()) {
+-        float region[4],cr = dm_aspect_region(1,region) ? 0 : dm_aspect_custom_ratio();
+-        if (cr > 0) { double w = fmin(dw, dh * cr), h = w / cr; vp = (MTLViewport){floor((dw - w) / 2), floor((dh - h) / 2), round(w), round(h), 0, 1}; }
+-        else vp = (MTLViewport){0, 0, dw, dh, 0, 1};   // native display: the camera holds the wide view, the canvas is stretched (UI squeezed in draw)
+-    }
++    MTLViewport vp = present_frame_viewport(r[2], r[3], dw, dh, movie);
+     int full = vp.originX == 0 && vp.originY == 0 && vp.width == dw && vp.height == dh;
+     id<MTLTexture> tex = present_raw_src(src), up = fx && fx_mode() == 1 ? fx_encode(fx, cb, tex, r, vp, dst.pixelFormat, fx == &g_fx_present ? FX_PRESENT : FX_CAPTURE) : nil;
+     if (up) { tex = up; r[0] = r[1] = 0; r[2] = up.width; r[3] = up.height; }   // the scaled picture, the viewport's size: drawn 1:1
+@@ -12329,7 +12372,7 @@ static int present_encode_m4(id<MTL4CommandBuffer> cb, id<MTLTexture> src, id<MT
+ }
+ // The present's picture drawn into an offscreen texture (out: private, render target) the way present_now draws it into the drawable, MetalFX included, on the Metal 4 queue;
+ // returns whether it was submitted. Completion reports the encoding kind, or PRESENT_FAILED on a GPU error. Resources remain resident and retained until GPU completion.
+-static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, void (^done)(int)) {
++static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, int movie, void (^done)(int)) {
+     id<MTL4CommandAllocator> al = [g_dev newCommandAllocator]; id<MTL4CommandBuffer> cb = [g_dev newCommandBuffer];
+     id<MTLBuffer> uvb = [g_dev newBufferWithLength:sizeof(float) * 8 options:MTLResourceStorageModeShared];
+     if (!al || !cb || !uvb) { MLOG("[RED] offscreen present: no command allocator or buffer"); return 0; }
+@@ -12337,7 +12380,7 @@ static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTex
+     fx_state fx = {0};
+     res_add(out); res_add(uvb); res_commit();
+     [cb beginCommandBufferWithAllocator:al];
+-    int kind = present_encode_m4(cb, raw, out, crop, uvb, &fx);
++    int kind = present_encode_m4(cb, raw, out, crop, uvb, &fx, movie);
+     [cb endCommandBuffer];
+     if (!kind) { res_remove(out); res_remove(uvb); res_remove(fx.in); res_remove(fx.out); return 0; }
+     MTL4CommitOptions *options = [MTL4CommitOptions new];
+@@ -12351,9 +12394,9 @@ static int present_offscreen_m4(id<MTLTexture> src, const int crop[4], id<MTLTex
+     return 1;
+ }
+ // Diagnostic readback and tests wait for the same asynchronous capture used by whole-window screenshots. A timeout leaves cleanup with the GPU completion handler.
+-static int present_offscreen_wait(id<MTLTexture> src, const int crop[4], id<MTLTexture> out) {
++static int present_offscreen_wait(id<MTLTexture> src, const int crop[4], id<MTLTexture> out, int movie) {
+     dispatch_semaphore_t sem = dispatch_semaphore_create(0); __block int kind = PRESENT_FAILED;
+-    if (!present_offscreen_m4(src, crop, out, ^(int k) { kind = k; dispatch_semaphore_signal(sem); })) return 0;
++    if (!present_offscreen_m4(src, crop, out, movie, ^(int k) { kind = k; dispatch_semaphore_signal(sem); })) return 0;
+     if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) { MLOG("[RED] offscreen present: the GPU did not finish within 10 s"); return 0; }
+     return kind;
+ }
+@@ -12387,7 +12430,7 @@ static void framegen_debug_shot(id<MTLTexture> src,uint64_t ticket,int generated
+     [g_q4 signalEvent:event value:1];
+     if (![event waitUntilSignaledValue:1 timeoutMS:10000]) { MLOG("[RED] frame generation screenshot: GPU wait timed out"); return; }
+     char path[1024]; snprintf(path,sizeof path,"%s-%s.png",prefix,generated?"generated":"real");
+-    shot(src,path,1,NULL);
++    shot(src,path,1,NULL,0);
+     if (!generated) real_saved=1;
+ }
+ static double g_link_it_tin;   // Enqueue time of the frame the display-link callback is presenting (read and written only on the display-link thread)
+@@ -12435,7 +12478,7 @@ static void framegen_presented(uint64_t serial,uint64_t ticket,int generated,dou
+     fflush(g_fg_timing_file);
+     pthread_mutex_unlock(&g_fg_timing_mu);
+ }
+-static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t ticket, const int crop[4], id<CAMetalDrawable> supplied, double target_ts, int fg_slot, int release_slot, const int canvas_region[4]) {
++static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t ticket, const int crop[4], id<CAMetalDrawable> supplied, double target_ts, int fg_slot, int release_slot, const int canvas_region[4], int movie) {
+     if (g_present_stall_ns) { struct timespec ts = {0, (long)g_present_stall_ns}; nanosleep(&ts, NULL); }
+     if (fg_slot < 0) g_present_n++;
+     if (fg_slot < 0 && bootprof() && (g_present_n == 1 || g_present_n % 120 == 0)) {
+@@ -12488,9 +12531,9 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
+         nshot = 0; const char *e = getenv("DM_NVN_SHOT"), *c = e ? strchr(e, ':') : NULL;
+         if (c) { shot_path = c + 1; for (const char *q = e; q < c && nshot < 4096; q = strchr(q, ',') ? strchr(q, ',') + 1 : c) shots[nshot++] = atol(q); }
+     }
+-    for (int i = 0; fg_slot < 0 && i < nshot; i++) if ((long)g_present_n == shots[i]) { char path[1024]; snprintf(path, sizeof path, shot_path, (int)g_present_n); mtl_finish_gpu(); shot(src, path, 1, crop); }
++    for (int i = 0; fg_slot < 0 && i < nshot; i++) if ((long)g_present_n == shots[i]) { char path[1024]; snprintf(path, sizeof path, shot_path, (int)g_present_n); mtl_finish_gpu(); shot(src, path, 1, crop, movie); }
+     pthread_mutex_lock(&g_shotq_mu);
+-    for (int i = 0; fg_slot < 0 && i < g_nshotq;) if (g_present_n >= g_shotq[i].frame) { mtl_finish_gpu(); shot(src, g_shotq[i].path, 1, crop); g_shotq[i] = g_shotq[--g_nshotq]; } else i++;
++    for (int i = 0; fg_slot < 0 && i < g_nshotq;) if (g_present_n >= g_shotq[i].frame) { mtl_finish_gpu(); shot(src, g_shotq[i].path, 1, crop, movie); g_shotq[i] = g_shotq[--g_nshotq]; } else i++;
+     pthread_mutex_unlock(&g_shotq_mu);
+ 
+     CAMetalLayer *layer = (__bridge CAMetalLayer *)front_metal_layer();
+@@ -12500,7 +12543,7 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
+     if (!layer.displaySyncEnabled) layer.displaySyncEnabled = YES;   // Windowed mode follows the display's vsync to prevent tearing
+ #endif
+     present_pipeline(layer.pixelFormat);   // Same as the original path: the first frame compiles the pipeline before taking the drawable
+-    if (fg_slot < 0 && g_grab_cb) grab_present(src, crop, layer.drawableSize);   // Game picture needed by the whole-window screenshot (peek without the lock first; the real take locks inside the function)
++    if (fg_slot < 0 && g_grab_cb) grab_present(src, crop, layer.drawableSize, movie);   // Game picture needed by the whole-window screenshot (peek without the lock first; the real take locks inside the function)
+     uint64_t dt0 = now_ns();
+     id<CAMetalDrawable> dr = supplied ? supplied : [layer nextDrawable];
+     if (!supplied) g_drawable_ns += now_ns() - dt0;
+@@ -12521,7 +12564,7 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
+     [g_q4 waitForDrawable:dr];
+     id<MTL4CommandBuffer> cb = g_present_cb[alloc_i];
+     [cb beginCommandBufferWithAllocator:g_present_alloc4[alloc_i]];
+-    int kind = present_encode_m4(cb, src, dr.texture, crop, g_present_uv[alloc_i], &g_fx_present);
++    int kind = present_encode_m4(cb, src, dr.texture, crop, g_present_uv[alloc_i], &g_fx_present, movie);
+     if (!kind) { [cb endCommandBuffer]; [g_q4 signalDrawable:dr]; return 0; }
+     int fx_kind = kind == PRESENT_METALFX;
+     [cb endCommandBuffer];
+@@ -12589,7 +12632,7 @@ static int present_now(const tex_t *t, double period, uint64_t frame, uint64_t t
+ // Swapchain texture return: before AcquireTexture gets a texture it waits for the ticket of that texture's previous present to be processed (mtl_present_wait), after which the commands the game draws into it
+ // are necessarily ordered after that blit on the GPU queue.
+ #define PQ 8
+-typedef struct { tex_t t; double period; uint64_t frame; int crop[4]; double t_in; uint64_t ev_val, snap_v; int fg_slot, fg_valid, fg_shown, fg_cadence; int canvas_region[4]; } pq_item;   // snap_v: the snapshot copy this present shows (snap_commit_wait)   // t_in: the time the game handed this frame into the present queue (CACurrentMediaTime); ev_val: see g_ext_ev
++typedef struct { tex_t t; double period; uint64_t frame; int crop[4]; double t_in; uint64_t ev_val, snap_v; int fg_slot, fg_valid, fg_shown, fg_cadence; int canvas_region[4]; int movie; } pq_item;   // snap_v: the snapshot copy this present shows (snap_commit_wait)   // t_in: the time the game handed this frame into the present queue (CACurrentMediaTime); ev_val: see g_ext_ev
+ // External producer (the Vulkan layer, dm/gfx/vk) renders on its own queue and signals this event when a frame's rendering is done: the present of that frame waits for the value on g_q4
+ static id<MTLSharedEvent> g_ext_ev;
+ static void ext_wait(uint64_t v) { if (v && g_ext_ev) [g_q4 waitForEvent:g_ext_ev value:v]; }
+@@ -12604,7 +12647,7 @@ static void present_drop_item(uint64_t ticket) {
+     g_pres[ticket%PRING]=(pres_ent){ticket,-1};
+ }
+ static uint64_t g_pq_in;
+-static int present_now(const tex_t *, double, uint64_t, uint64_t, const int[4], id<CAMetalDrawable>, double, int, int, const int[4]);
++static int present_now(const tex_t *, double, uint64_t, uint64_t, const int[4], id<CAMetalDrawable>, double, int, int, const int[4], int);
+ static double g_link_vperiod, g_link_vhalf;   // virtual ticks (link_range): seconds per counted tick (0 = every callback is a tick) and half a refresh of the screen
+ 
+ @interface NvMetalDisplayLinkDelegate : NSObject <CAMetalDisplayLinkDelegate> {
+@@ -12713,7 +12756,7 @@ __attribute__((weak)) uint64_t dm_focus_in_since(void) { return 0; }
+     int submitted;
+     ext_wait(it.ev_val); snap_commit_wait(it.snap_v);
+     double display_period=it.fg_cadence ? it.period/2 : it.period;
+-    @autoreleasepool { submitted = present_now(&it.t, display_period, it.frame, ticket, it.crop, update.drawable, update.targetPresentationTimestamp, generated ? it.fg_slot : -1, !generated && it.fg_valid ? it.fg_slot : -1,it.canvas_region); }
++    @autoreleasepool { submitted = present_now(&it.t, display_period, it.frame, ticket, it.crop, update.drawable, update.targetPresentationTimestamp, generated ? it.fg_slot : -1, !generated && it.fg_valid ? it.fg_slot : -1,it.canvas_region,it.movie); }
+     if (submitted && it.fg_cadence) {
+         // Keep the fractional refresh remainder. At 40/50 real frames on a
+         // 120 Hz screen, rounding each half-period from the last actual tick
+@@ -12887,7 +12930,7 @@ static void *present_main(void *arg) {
+         pthread_mutex_unlock(&g_pq_mu);
+         int submitted;
+         ext_wait(it.ev_val); snap_commit_wait(it.snap_v);
+-        @autoreleasepool { submitted = present_now(&it.t,it.fg_cadence?it.period/2:it.period,it.frame,ticket,it.crop,nil,0,generated?it.fg_slot:-1,!generated && it.fg_valid?it.fg_slot:-1,it.canvas_region); }
++        @autoreleasepool { submitted = present_now(&it.t,it.fg_cadence?it.period/2:it.period,it.frame,ticket,it.crop,nil,0,generated?it.fg_slot:-1,!generated && it.fg_valid?it.fg_slot:-1,it.canvas_region,it.movie); }
+         if (!submitted && !generated && it.fg_valid) dm_fg_display_done(it.fg_slot);
+         pthread_mutex_lock(&g_pq_mu); g_classic_busy = 0;
+         if (submitted && !generated) g_fg_last_real_ticket=ticket;
+@@ -12914,10 +12957,12 @@ void mtl_present_discard(int on) {
+     if (changed && dm_fg_enabled()) dm_fg_request_reset();
+     if (on) present_drop_for_suspend();
+ }
+-static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val);
++static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val, int movie);
+ void dm_framegen_mode_will_change(void) { mtl_present_flush(); dm_fg_wait_idle(); }
+ uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
+-    uint64_t ticket=present_enqueue(t,period,crop,0);
++    // Snapshot movie state before queuing so delayed presents keep their own framing.
++    int movie = !strcmp(DM_GAME_ID, "01007EF00011E000") && dm_movie_playing && dm_movie_playing();
++    uint64_t ticket=present_enqueue(t,period,crop,0,movie);
+     dm_fg_latch();
+     return ticket;
+ }
+@@ -12932,7 +12977,7 @@ uint64_t mtl_ext_tex(void *tex) {
+ uint64_t mtl_present_ext(uint64_t serial, double period, void *ev, uint64_t ev_val, const int crop[4]) {
+     tex_t t; memset(&t, 0, sizeof t); t.magic = MAGIC('T', 'E', 'X', 0); t.serial = serial;
+     if (ev && !g_ext_ev) g_ext_ev = (__bridge id<MTLSharedEvent>)ev;
+-    return present_enqueue(&t, period, crop, ev ? ev_val : 0);
++    return present_enqueue(&t, period, crop, ev ? ev_val : 0, 0);
+ }
+ extern _Atomic uint64_t dm_present_ns;   // hle_thread.c (DM_HITCH_DUMP); the NVN, Vulkan and GL presents all come through present_enqueue
+ // Present snapshots (DM_PRESENT_SNAP). A game with two swapchain textures (Breath of the Wild) gets one back only when the display link has taken its previous present on a
+@@ -13041,7 +13086,7 @@ static uint64_t snap_take(const tex_t *t) {
+     g_snap[k].ev = v;
+     return g_snap[k].serial;
+ }
+-static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val) {
++static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val, int movie) {
+     atomic_store(&dm_present_ns, now_ns());
+     if (g_classic || atomic_load(&g_present_discard)) {
+         if (*DM_GAME_FRAMEGEN_SCENE && dm_fg_enabled()) framegen_discard_inputs();
+@@ -13085,6 +13130,7 @@ static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4]
+     pq_item *it = &g_pq[g_pq_in % PQ]; *it = (pq_item){*t, period, atomic_load(&g_cur_frame), {0}, CACurrentMediaTime(), ev_val, ss ? g_snap[slot].ev : 0, fg_slot, fg_slot>=0, 0, fg_cadence};
+     if (crop) memcpy(it->crop, crop, sizeof it->crop);   // The current frame's state is enqueued with the ticket number, rather than reading the mutable window late on the present thread
+     memcpy(it->canvas_region,canvas_region,sizeof canvas_region);
++    it->movie = movie;
+     uint64_t tk = ++g_pq_in;
+     if (ss) { g_snap[slot].ticket = tk; atomic_fetch_add(&g_snap_next, 1); }
+     pthread_cond_broadcast(&g_pq_cv);
 diff --git a/dm/gfx/tests/Makefile b/dm/gfx/tests/Makefile
 index 5402fa7..7337e4c 100644
 --- a/dm/gfx/tests/Makefile
@@ -557,6 +843,19 @@ index a2d4ee4..0673c58 100644
      setenv("DM_NVN_TBDR", "0", 1);
      mtl_init(); NSError *error = nil;
      id<MTLLibrary> lib = [g_dev newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
+diff --git a/dm/gfx/tests/t_framegen_motion.m b/dm/gfx/tests/t_framegen_motion.m
+index edca8c7..4f04140 100644
+--- a/dm/gfx/tests/t_framegen_motion.m
++++ b/dm/gfx/tests/t_framegen_motion.m
+@@ -150,7 +150,7 @@ int main(int argc,char **argv) { @autoreleasepool {
+             CHECK("moving foreground is closer to the midpoint than the current pose",roi_midpoint<roi_current*.75);
+             CHECK("foreground follows its motion axis and opposes the camera",(pattern_vertical?fgy:fgx)<-2 && fabsf(pattern_vertical?fgx:fgy)<.25);
+         }
+-        if (argc>1 && strcmp(argv[1],"-")) { char path[1024]; snprintf(path,sizeof path,"%s/motion-%d-%d-%d.png",argv[1],mode,oracle,pattern_vertical); shot(dm_fg_output(slot),path,0,NULL); }
++        if (argc>1 && strcmp(argv[1],"-")) { char path[1024]; snprintf(path,sizeof path,"%s/motion-%d-%d-%d.png",argv[1],mode,oracle,pattern_vertical); shot(dm_fg_output(slot),path,0,NULL,0); }
+         dm_fg_display_done(slot);
+     }
+     g.mv_ps=camera_pipeline;
 diff --git a/dm/gfx/tests/t_fstep.c b/dm/gfx/tests/t_fstep.c
 index be0678f..3a5d02b 100644
 --- a/dm/gfx/tests/t_fstep.c
@@ -859,6 +1158,101 @@ index be0678f..3a5d02b 100644
      printf("== %d checks, %d failed ==\n", checks, fail);
      return fail != 0;
  }
+diff --git a/dm/gfx/tests/t_present_crop.m b/dm/gfx/tests/t_present_crop.m
+index 4e88e54..ba09b03 100644
+--- a/dm/gfx/tests/t_present_crop.m
++++ b/dm/gfx/tests/t_present_crop.m
+@@ -19,9 +19,9 @@ static int g_layer_crop[4];   // what the vi layer crop (hle_vi.c) answers: x, y
+ void dm_vi_layer_crop(int c[4]) { memcpy(c, g_layer_crop, sizeof g_layer_crop); }
+ #ifdef CROP_LEGACY_HEADER
+ #include CROP_LEGACY_HEADER
+-#define ENCODE legacy_present_encode
++#define ENCODE(cb, src, dst, crop) legacy_present_encode(cb, src, dst, crop)
+ #else
+-#define ENCODE present_encode
++#define ENCODE(cb, src, dst, crop) present_encode(cb, src, dst, crop, 0)
+ #endif
+ static int failed, cases;
+ #define EXPECT(n, w, v) do { int a=(w),b=(v); cases++; printf("%s expected %d → got %d %s\n",n,a,b,a==b?"✓":"✗");failed+=a!=b; } while(0)
+@@ -34,7 +34,7 @@ static int check_present_resize(id<MTLTexture> src, int w, int h) {
+     d.storageMode=MTLStorageModePrivate;d.usage=MTLTextureUsageRenderTarget;
+     id<MTLTexture> out=[g_dev newTextureWithDescriptor:d];res_add(out);res_commit();
+     id<MTL4CommandAllocator> al=[g_dev newCommandAllocator];id<MTL4CommandBuffer> cb=[g_dev newCommandBuffer];id<MTLSharedEvent> ev=[g_dev newSharedEvent];
+-    [cb beginCommandBufferWithAllocator:al];int kind=present_encode_m4(cb,src,out,NULL,g_present_uv[0],&g_fx_present);[cb endCommandBuffer];
++    [cb beginCommandBufferWithAllocator:al];int kind=present_encode_m4(cb,src,out,NULL,g_present_uv[0],&g_fx_present,0);[cb endCommandBuffer];
+     [g_q4 commit:&cb count:1];[g_q4 signalEvent:ev value:1];
+     EXPECT("resize present completes",1,[ev waitUntilSignaledValue:1 timeoutMS:10000]);res_remove(out);return kind;
+ }
+@@ -164,7 +164,31 @@ static void check(id<MTLTexture> src, const char *name, const int crop[4], int w
+     EXPECT(name,0,bad);free(out);
+ }
+ 
++static int check_movie_viewport(int custom) {
++    setenv("DM_ASPECT", "1", 1);
++    if (custom) setenv("DM_ASPECT_RATIO", "2:1", 1);
++    else unsetenv("DM_ASPECT_RATIO");
++    MTLViewport v = present_frame_viewport(1920, 1080, 2388, 1668, 1);
++    EXPECT("iPad movie uses the whole width",2388,(int)v.width);
++    EXPECT("iPad movie has a 16:9 height",1343,(int)v.height);
++    EXPECT("iPad movie is vertically centered",162,(int)v.originY);
++    v = present_frame_viewport(1920, 1080, 2560, 1080, 1);
++    EXPECT("ultrawide movie is horizontally centered",320,(int)v.originX);
++    EXPECT("ultrawide movie is not stretched",1920,(int)v.width);
++    v = present_frame_viewport(1920, 1080, 1920, 1080, 1);
++    EXPECT("16:9 movie has no bars",0,(int)(v.originX + v.originY));
++    v = present_frame_viewport(1920, 1080, 2388, 1668, 0);
++    EXPECT("real-time frame uses the configured viewport",custom ? 1194 : 1668,(int)v.height);
++    dm_aspect_set_seated(.45f,.55f);
++    v = present_frame_viewport(1920, 1080, 2388, 1668, 1);
++    EXPECT("seated mode keeps the combined picture and controls",1668,(int)v.height);
++    printf("== %d checks, %d failed ==\n",cases,failed);
++    return failed != 0;
++}
++
+ int main(int argc,char **argv) { @autoreleasepool {
++    if (argc == 2 && !strcmp(argv[1],"--movie-viewport")) return check_movie_viewport(0);
++    if (argc == 2 && !strcmp(argv[1],"--movie-custom-viewport")) return check_movie_viewport(1);
+     setenv("DM_ASPECT", "0", 1);
+     mtl_init();
+     MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:8 height:8 mipmapped:NO];d.storageMode=MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead;
+@@ -193,7 +217,7 @@ int main(int argc,char **argv) { @autoreleasepool {
+         id<MTLBuffer> uv=[g_dev newBufferWithLength:32 options:MTLResourceStorageModeShared];
+         id<MTL4CommandAllocator> al=[g_dev newCommandAllocator]; id<MTL4CommandBuffer> cb=[g_dev newCommandBuffer];
+         id<MTLSharedEvent> event=[g_dev newSharedEvent]; res_add(src); res_add(out); res_add(uv); res_commit();
+-        [cb beginCommandBufferWithAllocator:al]; present_encode_m4(cb,src,out,NULL,uv,nil); [cb endCommandBuffer];
++        [cb beginCommandBufferWithAllocator:al]; present_encode_m4(cb,src,out,NULL,uv,nil,0); [cb endCommandBuffer];
+         [g_q4 commit:&cb count:1]; [g_q4 signalEvent:event value:1];
+         EXPECT("Seated M4 fixed-aspect present completes",1,[event waitUntilSignaledValue:1 timeoutMS:10000]);
+         uint8_t pixels[8*8*4]; [out getBytes:pixels bytesPerRow:32 fromRegion:MTLRegionMake2D(0,0,8,8) mipmapLevel:0];
+@@ -246,7 +270,7 @@ int main(int argc,char **argv) { @autoreleasepool {
+         const int crops[5][4]={{0},{8,8,48,48},{8,8,48,48},{8,8,48,48},{8,8,48,48}};
+         for (int mode=0;mode<5;mode++) {
+             g_fx_mode=mode==3?0:mode==4?2:1;atomic_store(&g_origin_ll,mode==2);
+-            EXPECT("offscreen present reports the scaler actually used (scene mode never scales the final picture)",mode>=3?PRESENT_STANDARD:PRESENT_METALFX,present_offscreen_wait(big,crops[mode],out));
++            EXPECT("offscreen present reports the scaler actually used (scene mode never scales the final picture)",mode>=3?PRESENT_STANDARD:PRESENT_METALFX,present_offscreen_wait(big,crops[mode],out,0));
+             id<MTLBuffer> rb=[g_dev newBufferWithLength:W*H*4 options:MTLResourceStorageModeShared];id<MTLCommandBuffer> cb=[g_q commandBuffer];id<MTLBlitCommandEncoder> bl=[cb blitCommandEncoder];
+             [bl copyFromTexture:out sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(W,H,1) toBuffer:rb destinationOffset:0 destinationBytesPerRow:W*4 destinationBytesPerImage:W*H*4];
+             [bl endEncoding];[cb commit];[cb waitUntilCompleted];
+@@ -264,8 +288,8 @@ int main(int argc,char **argv) { @autoreleasepool {
+         MTLTextureDescriptor *smallD=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:32 height:32 mipmapped:NO];
+         smallD.storageMode=MTLStorageModePrivate;smallD.usage=MTLTextureUsageRenderTarget;
+         id<MTLTexture> small=[g_dev newTextureWithDescriptor:smallD];int whole[4]={0},invalidCrop[4]={63,0,2,2};
+-        EXPECT("MetalFX requested but downscaling uses standard",PRESENT_STANDARD,present_offscreen_wait(big,whole,small));
+-        EXPECT("offscreen rejects an invalid crop before submission",PRESENT_FAILED,present_offscreen_wait(big,invalidCrop,out));
++        EXPECT("MetalFX requested but downscaling uses standard",PRESENT_STANDARD,present_offscreen_wait(big,whole,small,0));
++        EXPECT("offscreen rejects an invalid crop before submission",PRESENT_FAILED,present_offscreen_wait(big,invalidCrop,out,0));
+ 
+         uint64_t savedPresent=g_present_n;g_present_n=1;
+         EXPECT("initial present makes its scaler",PRESENT_METALFX,check_present_resize(big,W,H));
+@@ -295,7 +319,7 @@ int main(int argc,char **argv) { @autoreleasepool {
+             }
+             dispatch_semaphore_signal(grabbed);
+         });
+-        grab_present(big,whole,CGSizeMake(W,H));
++        grab_present(big,whole,CGSizeMake(W,H),0);
+         EXPECT("whole-window capture callback completes",0,(int)dispatch_semaphore_wait(grabbed,dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC)));
+         res_remove(big);g_fx_mode=0;
+     } else printf("no Metal 4 MetalFX spatial scaler on this GPU: the MetalFX present is not checked\n");
 diff --git a/dm/host/botw_touch_layout.h b/dm/host/botw_touch_layout.h
 index b662781..a5d7240 100644
 --- a/dm/host/botw_touch_layout.h

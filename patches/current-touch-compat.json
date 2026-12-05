@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "7f20bcd7a4ea3d997f89306b3d9b3a433dd3aeee52eee9a539800f2533de12a3",
+  "patch_sha256": "d82e8a2aafc3e21b39bb3a977a788ba260889a3cc49a2b17e4287a3306521ed5",
   "files": [
     {
       "path": "dm/gfx/nvn/hle_nvn.c",
@@ -16,7 +16,7 @@
     {
       "path": "dm/gfx/nvn/nvn_mtl.m",
       "before_sha256": "6f9492703d7ab208c1a8f72652da577551227b70ee902346034493ee98fa5f69",
-      "after_sha256": "76569b51c83ae969b508ffb5b7e5ea56f5f633bfbc9a3b424408c889601e1745"
+      "after_sha256": "85f962bad48c61abd0260483e9a2e77658fc35bea1755def3dea9b6da28c4820"
     },
     {
       "path": "dm/gfx/tests/Makefile",
@@ -29,9 +29,19 @@
       "after_sha256": "b3e5c6a894e3eba8b89926928dd139e11b69f21ae606e7443f1ab05aa8718bfb"
     },
     {
+      "path": "dm/gfx/tests/t_framegen_motion.m",
+      "before_sha256": "ca114c227ecdc4f73d83a1d963998016c404328e1797a21ca295eae4233e8ce8",
+      "after_sha256": "832dd96b49923cec66170c56bfd75b5cd024a21ae88b8e5e33535b608c6b0d0b"
+    },
+    {
       "path": "dm/gfx/tests/t_fstep.c",
       "before_sha256": "32a68b66d4c925aae97cec05b7fd8c8637adbbbc9e1dba53eef124ed0abe0abd",
       "after_sha256": "97b17d3a6d5dd0014062eb45e1de948bff4ec15dc34232c4ed8d1d18ba8a6325"
+    },
+    {
+      "path": "dm/gfx/tests/t_present_crop.m",
+      "before_sha256": "a58cfab4a0c484e827c3e090547a35ed89d41c1d673f0b3a5b9f7c80cac2f135",
+      "after_sha256": "1aee2718377326055d46d343b363388bd2679ea87162d39d405424ccc056fdb7"
     },
     {
       "path": "dm/host/botw_touch_layout.h",
