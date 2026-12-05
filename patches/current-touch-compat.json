@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "76867a28c6fab40691e0b1e5c3c2d79ab125d44ab51b8bade0056bc7fc7cf243",
+  "patch_sha256": "7d64d4a4ba6a346c94a40b08a2c7fdb6fff07dc127ba8d5d0528bec2b21807b9",
   "files": [
     {
       "path": "dm/gfx/nvn/hle_nvn.c",
@@ -21,7 +21,7 @@
     {
       "path": "dm/gfx/nvn/nvn_mtl.m",
       "before_sha256": "6f9492703d7ab208c1a8f72652da577551227b70ee902346034493ee98fa5f69",
-      "after_sha256": "85f962bad48c61abd0260483e9a2e77658fc35bea1755def3dea9b6da28c4820"
+      "after_sha256": "9e7aed4308362b1047ef29653f95298811f811334c87b30406eb93d17e025a51"
     },
     {
       "path": "dm/gfx/tests/Makefile",
@@ -32,6 +32,11 @@
       "path": "dm/gfx/tests/t_feedback.m",
       "before_sha256": "cb2b25f7f889788af1f6a6bf8d7902e4ff6eb01fc2d403ee9e87835c6aaa291e",
       "after_sha256": "b3e5c6a894e3eba8b89926928dd139e11b69f21ae606e7443f1ab05aa8718bfb"
+    },
+    {
+      "path": "dm/gfx/tests/t_framegen.m",
+      "before_sha256": "a11b02f78b67f123869adb23f6c2ae2486c7183be8331911159cdbb49716509a",
+      "after_sha256": "9b75ccb3262da8b04ff1337a5ac4727b72ad2def706411b6a2bb182b0e54cbe4"
     },
     {
       "path": "dm/gfx/tests/t_framegen_motion.m",

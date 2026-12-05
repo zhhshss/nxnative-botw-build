@@ -304,7 +304,7 @@ index 9f80c4e..0ca553e 100644
      return s->step;
  }
 diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
-index 818c6a9..3e31be6 100644
+index 818c6a9..615e567 100644
 --- a/dm/gfx/nvn/nvn_mtl.m
 +++ b/dm/gfx/nvn/nvn_mtl.m
 @@ -37,6 +37,7 @@ static int framegen_ui_canvas(void);
@@ -731,39 +731,15 @@ index 818c6a9..3e31be6 100644
          if (!submitted && !generated && it.fg_valid) dm_fg_display_done(it.fg_slot);
          pthread_mutex_lock(&g_pq_mu); g_classic_busy = 0;
          if (submitted && !generated) g_fg_last_real_ticket=ticket;
-@@ -12914,10 +12957,12 @@ void mtl_present_discard(int on) {
-     if (changed && dm_fg_enabled()) dm_fg_request_reset();
-     if (on) present_drop_for_suspend();
- }
--static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val);
-+static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val, int movie);
- void dm_framegen_mode_will_change(void) { mtl_present_flush(); dm_fg_wait_idle(); }
- uint64_t mtl_present(const tex_t *t, double period, const int crop[4]) {
--    uint64_t ticket=present_enqueue(t,period,crop,0);
-+    // Snapshot movie state before queuing so delayed presents keep their own framing.
-+    int movie = !strcmp(DM_GAME_ID, "01007EF00011E000") && dm_movie_playing && dm_movie_playing();
-+    uint64_t ticket=present_enqueue(t,period,crop,0,movie);
-     dm_fg_latch();
-     return ticket;
- }
-@@ -12932,7 +12977,7 @@ uint64_t mtl_ext_tex(void *tex) {
- uint64_t mtl_present_ext(uint64_t serial, double period, void *ev, uint64_t ev_val, const int crop[4]) {
-     tex_t t; memset(&t, 0, sizeof t); t.magic = MAGIC('T', 'E', 'X', 0); t.serial = serial;
-     if (ev && !g_ext_ev) g_ext_ev = (__bridge id<MTLSharedEvent>)ev;
--    return present_enqueue(&t, period, crop, ev ? ev_val : 0);
-+    return present_enqueue(&t, period, crop, ev ? ev_val : 0, 0);
- }
- extern _Atomic uint64_t dm_present_ns;   // hle_thread.c (DM_HITCH_DUMP); the NVN, Vulkan and GL presents all come through present_enqueue
- // Present snapshots (DM_PRESENT_SNAP). A game with two swapchain textures (Breath of the Wild) gets one back only when the display link has taken its previous present on a
-@@ -13041,7 +13086,7 @@ static uint64_t snap_take(const tex_t *t) {
-     g_snap[k].ev = v;
-     return g_snap[k].serial;
- }
--static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val) {
-+static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4], uint64_t ev_val, int movie) {
-     atomic_store(&dm_present_ns, now_ns());
-     if (g_classic || atomic_load(&g_present_discard)) {
+@@ -13047,6 +13090,8 @@ static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4]
          if (*DM_GAME_FRAMEGEN_SCENE && dm_fg_enabled()) framegen_discard_inputs();
+         return 0;   // No pending present; the swapchain texture acquire does not wait.
+     }
++    // Snapshot movie state so delayed presents keep their own framing.
++    int movie = !strcmp(DM_GAME_ID, "01007EF00011E000") && dm_movie_playing && dm_movie_playing();
+     if (t) { xv_check(t->serial, 0, 0, "present"); mtl_xv_window_tex(t->serial); }
+     // A texture whose content comes from its storage is uploaded when it is first resolved (and again when its pages change), in an upload batch only the submit thread may open.
+     // Bastion fills both window textures with WriteTexels at boot (main+0x9374) and presents one before drawing into it: resolved on the present thread, the upload aborted the host.
 @@ -13085,6 +13130,7 @@ static uint64_t present_enqueue(const tex_t *t, double period, const int crop[4]
      pq_item *it = &g_pq[g_pq_in % PQ]; *it = (pq_item){*t, period, atomic_load(&g_cur_frame), {0}, CACurrentMediaTime(), ev_val, ss ? g_snap[slot].ev : 0, fg_slot, fg_slot>=0, 0, fg_cadence};
      if (crop) memcpy(it->crop, crop, sizeof it->crop);   // The current frame's state is enqueued with the ticket number, rather than reading the mutable window late on the present thread
@@ -856,6 +832,28 @@ index a2d4ee4..0673c58 100644
      setenv("DM_NVN_TBDR", "0", 1);
      mtl_init(); NSError *error = nil;
      id<MTLLibrary> lib = [g_dev newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
+diff --git a/dm/gfx/tests/t_framegen.m b/dm/gfx/tests/t_framegen.m
+index bebf1dd..f7975ea 100644
+--- a/dm/gfx/tests/t_framegen.m
++++ b/dm/gfx/tests/t_framegen.m
+@@ -203,7 +203,7 @@ static void crop_regression(void) {
+         dm_fg_display_retain(slot); // the queued real picture's owner
+         for (int generated=1;generated>=0;generated--) {
+             CAMetalLayer *l=layer(); [layers addObject:l]; [g_q4 addResidencySet:l.residencySet]; drawable[generated]=[l nextDrawable];
+-            CHECK("cropped generated/real display submits",present_now(&texture,1./60,0,g_pq_in,crop,drawable[generated],tick_time,generated?slot:-1,generated?-1:slot,NULL));
++            CHECK("cropped generated/real display submits",present_now(&texture,1./60,0,g_pq_in,crop,drawable[generated],tick_time,generated?slot:-1,generated?-1:slot,NULL,0));
+             wait_present();
+         }
+         id<MTLBuffer> a=read_pixels(drawable[0].texture),b=read_pixels(drawable[1].texture);
+@@ -223,7 +223,7 @@ static void crop_regression(void) {
+         id<CAMetalDrawable> drawable[2]; dm_fg_display_retain(slot);
+         for (int generated=1;generated>=0;generated--) {
+             CAMetalLayer *l=layer(); [layers addObject:l]; [g_q4 addResidencySet:l.residencySet]; drawable[generated]=[l nextDrawable];
+-            CHECK("native-canvas cropped display submits",present_now(&texture,1./60,0,g_pq_in,region,drawable[generated],tick_time,generated?slot:-1,generated?-1:slot,region));
++            CHECK("native-canvas cropped display submits",present_now(&texture,1./60,0,g_pq_in,region,drawable[generated],tick_time,generated?slot:-1,generated?-1:slot,region,0));
+             wait_present();
+         }
+         id<MTLBuffer> a=read_pixels(drawable[0].texture),b=read_pixels(drawable[1].texture);
 diff --git a/dm/gfx/tests/t_framegen_motion.m b/dm/gfx/tests/t_framegen_motion.m
 index edca8c7..4f04140 100644
 --- a/dm/gfx/tests/t_framegen_motion.m
