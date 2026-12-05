@@ -61,9 +61,10 @@ def apply_compatibility(stage: Path, engine) -> dict:
             "performance_backports": manifest.get("performance_backports", {})}
 
 
-def prepare(upstream: Path, legacy: Path, fork: Path, output: Path, lite=False):
+def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=False):
     source.verify_pin(upstream, TOUCH_PIN)
-    source.verify_pin(legacy, LEGACY_PIN)
+    if legacy is not None:
+        source.verify_pin(legacy, LEGACY_PIN)
     source.verify_pin(fork, FORK_PIN)
     if output.exists() or output.is_symlink():
         raise source.PreparationError("Use a new current-touch source output directory")
@@ -82,7 +83,8 @@ def prepare(upstream: Path, legacy: Path, fork: Path, output: Path, lite=False):
             path = temporary / target
             if path.exists():
                 raise source.PreparationError("Legacy compatibility file unexpectedly exists: " + target)
-            data = source.blob(legacy, target)
+            data = (source.blob(legacy, target) if legacy is not None
+                    else (source.PATCH_ROOT / "legacy-nxrom" / target).read_bytes())
             if source.digest(data) != record["sha256"]:
                 raise source.PreparationError("Legacy compatibility source differs: " + target)
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -95,7 +97,8 @@ def prepare(upstream: Path, legacy: Path, fork: Path, output: Path, lite=False):
         (temporary / "build-provenance/diffapply.py").write_bytes(source.blob(fork, "webui/diffapply.py"))
         provenance = {"schema_version": 3, "status": "prepared_current_touch_ios", "lite": lite,
                       "upstream": {"repository": "devinhurry/touch-the-wild", "commit": TOUCH_PIN, "shader_chain": CHAIN},
-                      "legacy_data": {"source_commit": LEGACY_PIN, "files": restored, "format": "NXROM001"},
+                      "legacy_data": {"source_commit": LEGACY_PIN, "files": restored, "format": "NXROM001",
+                                      "source": "checkout" if legacy is not None else "bundled snapshot"},
                       "compatibility_patch": compatibility, "copied": copied,
                       "limitations": {"game_data_included": False, "device_tested": False, "shader_binaries_included": False}}
         (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
@@ -106,13 +109,14 @@ def prepare(upstream: Path, legacy: Path, fork: Path, output: Path, lite=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
-    parser.add_argument("--legacy-source", type=Path, required=True)
+    parser.add_argument("--legacy-source", type=Path, help="optional checkout of the verified legacy NXROM commit")
     parser.add_argument("--fork", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--lite", action="store_true")
     args = parser.parse_args()
     try:
-        result = prepare(args.upstream.resolve(), args.legacy_source.resolve(), args.fork.resolve(), args.output.resolve(), args.lite)
+        legacy = args.legacy_source.resolve() if args.legacy_source is not None else None
+        result = prepare(args.upstream.resolve(), legacy, args.fork.resolve(), args.output.resolve(), args.lite)
     except (OSError, ValueError, source.PreparationError) as error:
         parser.exit(1, str(error) + "\n")
     print(json.dumps({"commit": result["upstream"]["commit"], "chain": CHAIN, "source_files": result["copied"]["files"],

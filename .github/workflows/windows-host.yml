@@ -100,7 +100,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          repository: devinhurry/touch-the-wild
+          repository: devinhurry/nxnative
           ref: c671dd0b27f4ee4691d26e86dd7ad9de58c9f577
           path: upstream
           persist-credentials: false
@@ -110,14 +110,8 @@ jobs:
           ref: d1ba3e97876da86ff616c6d8e8d684b968fb8c5d
           path: fork
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: devinhurry/touch-the-wild
-          ref: e1b4196c589735c8b74cfe1f555167a6f380ae88
-          path: legacy
-          persist-credentials: false
       - name: Prepare current touch source with reusable legacy data
-        run: python3 scripts/prepare_touch_upstream.py --upstream upstream --legacy-source legacy --fork fork --output "$RUNNER_TEMP/stage" --lite
+        run: python3 scripts/prepare_touch_upstream.py --upstream upstream --fork fork --output "$RUNNER_TEMP/stage" --lite
       - name: Restore the pinned translator files for graphics contract tests
         run: |
           for d in dmsh_xlate_bin spirv_cross_bin; do
