@@ -20,6 +20,7 @@ HOST_TESTS = (
     't_aspect', 't_look', 't_botw_touchhud', 't_botw_touch_actions',
     't_botw_touch_menu', 't_botw_touch_trackpad', 't_touchpad_geometry',
     't_gate_obs_result', 't_gate_reentry', 't_hid', 't_haptics', 't_device_motion',
+    't_preempt', 't_pollwait', 't_system_event', 't_notify_sched',
 )
 
 

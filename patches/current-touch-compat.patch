@@ -1,7 +1,336 @@
+diff --git a/dm/gfx/nvn/hle_nvn.c b/dm/gfx/nvn/hle_nvn.c
+index 3d1d9ba..79eeb4c 100644
+--- a/dm/gfx/nvn/hle_nvn.c
++++ b/dm/gfx/nvn/hle_nvn.c
+@@ -1781,8 +1781,8 @@ static uint64_t rt_period_ns(const win_t *o, uint64_t period) {
+     int kmin = 60 / c;
+     return present_itv(o) > kmin ? (uint64_t)kmin * 1000000000ull / (uint64_t)g_hz : period;
+ }
+-// Whether the CPU runs below its speed for reasons other than heat (nvn_fstep_next's slow, which allows probes): under 30% of the process's CPU time on performance cores in
+-// each of the last two windows of 30 presents, on a system with two core types, at thermal state nominal or fair, Low Power Mode off. A game that waits out a long hold is parked
++// The CPU allows clock-recovery probes below 30% on performance cores for two windows of 30 presents, with two core types and Low Power Mode off.
++// The optional application thermal cap already sets the allowed holds. A game that waits out a long hold is parked
+ // on the efficiency cores (TOTK on an iPhone: 6% on performance cores at 1.6 GHz, thermal 0), where the cost the frame step measures never fits k − 1 again; one window alone
+ // dips that low on a Mac at 30 fps now and then (26% once in 70 s, 97% around it)
+ static int g_fs_pshare = -1;   // the last window's share in percent (−1 = not measured yet)
+@@ -1796,7 +1796,7 @@ static int fstep_cpu_slowed(uint64_t presents) {
+     if (pc && c > pc) g_fs_pshare = (int)(100 * (p - pp) / (c - pc));
+     pc = c; pp = p;
+     int low = g_fs_pshare >= 0 && g_fs_pshare < 30;
+-    slowed = low && low_was && dm_thermal_now() <= 1 && !dm_low_power_now(); low_was = low;
++    slowed = low && low_was && !dm_low_power_now(); low_was = low;
+     return slowed;
+ }
+ // Whether late frames may raise the hold above the cap's vsyncs (profile fps_hold, DM_FPS_HOLD=on / off). Off for a game whose updates do not wait for the presents and step
+@@ -1825,12 +1825,13 @@ static void fstep_tick(const win_t *o, int c) {
+     for (uint64_t f = g_frame; f-- > 0 && g_frame - f <= 8;) { double g = mtl_gpu_ms(f); if (g >= 0) { gpu = g * 1e6 / v; break; } }
+     double cpu = shown - pw / v, cost = cpu > gpu ? cpu : gpu;
+     int kmin = 60 / c, kmax = !fstep_hold() ? kmin : kmin >= 2 ? 2 : FSTEP_MAX, k0 = g_fs.k, kmin0 = g_fs.kmin, probe0 = g_fs.probe;
++    int target0 = g_fs.target, fallback0 = g_fs.fallback;
+     int fixed = (int)__atomic_load_n((uint32_t *)(dm_fps_state + 0x24), __ATOMIC_RELAXED);
+     uint64_t probes0 = g_fs.probes, failed0 = g_fs.failed;
+     // A screen whose rate is not a multiple of 60 (144, 165 Hz) shows the link's 1/60 s ticks on their nearest refreshes (nvn_mtl.m link_range), so a frame on time can show for one
+     // refresh more than its hold: a cheap 50 ms frame shows 54.5 ms at 165 Hz, which counted as late kept the hold at 20 fps for good
+     int hz = front_screen_max_fps(); g_fs.shown_slack = hz > 60 && hz % 60 && mtl_link_active() ? 60.0 / hz : 0;
+-    int cslow = fstep_cpu_slowed(o->presents), gslow = nvn_fstep_gpu_slowed(&g_fg, gpu, k0 ? k0 : kmin, kmin, probe0) && dm_thermal_now() <= 1 && !dm_low_power_now();   // same gates as the CPU's
++    int cslow = fstep_cpu_slowed(o->presents), gslow = nvn_fstep_gpu_slowed(&g_fg, gpu, k0 ? k0 : kmin, kmin, probe0) && !dm_low_power_now();   // same gates as the CPU's
+     // Present snapshots (nvn_mtl.m snap_take): the game runs up to a frame ahead of the screen, so a frame whose work runs long is absorbed instead of shown late, and its cost is
+     // no evidence against the hold (Breath of the Wild in Zora's Domain stepped to 30 at a GPU time of 0.75 vsyncs: the frame's CPU time held its waits on its own GPU work).
+     // Lateness is then what the screen shows: the on-screen interval of the frame 8 presents back against its hold (pres_expect_ms), late by a quarter or dropped
+@@ -1844,24 +1845,25 @@ static void fstep_tick(const win_t *o, int c) {
+         slow_bits = (uint16_t)(slow_bits << 1 | (shown > k + FSTEP_LATE));
+         if (__builtin_popcount(slow_bits) >= 12) g_fs.screen = 2;
+     }
++    g_fs.ramp = 1;
+     int n = nvn_fstep_next(&g_fs, shown, cost, kmin, kmax, fixed, cslow || gslow);
+     __atomic_store_n((uint32_t *)(dm_fps_state + 0x20), (uint32_t)n, __ATOMIC_RELAXED); atomic_store(&g_fs_k, g_fs.k);
+     held[g_fs.k]++; if (fixed) fixed_sum += (uint64_t)n;   // the stubs count only the host's steps
+     if (fixed != fixed_was && nfix < 40) { nfix++; if (fixed) LOG("[nvn] frame step: the game fixes its own step at %d vsyncs at present %llu", fixed, (unsigned long long)o->presents); else LOG("[nvn] frame step: the game hands the step back to the host at present %llu", (unsigned long long)o->presents); }
+     fixed_was = fixed;
+     if (k0 && g_fs.k != k0 && nlog < 40) {
+-        char why[160], held[48] = ""; int w = snprintf(why, sizeof why, "probe");
++        char why[160], held[48] = ""; int w = snprintf(why, sizeof why, "probe toward hold %d, return hold %d", g_fs.target, g_fs.fallback);
+         if (cslow) w += snprintf(why + w, sizeof why - w, ", CPU %d%% on performance cores", g_fs_pshare);
+         if (gslow) w += snprintf(why + w, sizeof why - w, ", GPU %.2f× its time at hold %d", g_fg.cur / g_fg.ref, kmin);
+         if (nvn_fstep_same(&g_fs)) snprintf(why + w, sizeof why - w, ", cost %.2f× the cost that held hold %d", g_fs.ccur / g_fs.cref, kmin);
+         if (g_fs.k > k0 && g_fs.cref > 0) snprintf(held, sizeof held, "; hold %d held at %.2f", kmin, g_fs.cref);   // what a probe compares the longer hold's cost with
+         LOG("[nvn] frame step: hold %d → %d vsyncs at present %llu (%s; cost %.2f vsyncs, GPU %.2f%s)%s", k0, g_fs.k, (unsigned long long)o->presents,
+-            fixed ? "the game's own step" : kmin0 > FSTEP_MAX ? "the game's own step ended" : kmin != kmin0 ? "the cap changed" : g_fs.k > k0 ? "3 late frames" : g_fs.probes != probes0 ? why : "trial", cost, gpu, held, ++nlog == 40 ? "; further changes only counted below" : "");
++            fixed ? "the game's own step" : kmin0 > FSTEP_MAX ? "the game's own step ended" : kmin != kmin0 ? "the cap changed" : g_fs.failed != failed0 ? "trial failed, return to previous hold" : g_fs.k > k0 ? "3 late frames" : g_fs.probes != probes0 ? why : "trial", cost, gpu, held, ++nlog == 40 ? "; further changes only counted below" : "");
+     }
+-    if (probe0 == 1 && g_fs.probe != 1 && !fixed && nlog < 40)   // whether the controller raised the clock for the shorter deadline
+-        LOG("[nvn] frame step: the probe %s at present %llu (CPU %d%% on performance cores)%s", g_fs.probe == 2 ? "held" : "failed", (unsigned long long)o->presents, g_fs_pshare, ++nlog == 40 ? "; further changes only counted below" : "");
++    if (probe0 == 1 && g_fs.probe != 1 && !fixed && (g_fs.probe == 2 || g_fs.failed != failed0) && nlog < 40)   // whether the controller raised the clock for the shorter deadline
++        LOG("[nvn] frame step: the probe toward hold %d %s at present %llu (return hold %d, CPU %d%% on performance cores)%s", target0, g_fs.probe == 2 ? "held" : "failed", (unsigned long long)o->presents, fallback0, g_fs_pshare, ++nlog == 40 ? "; further changes only counted below" : "");
+     else if (probe0 == 2 && !g_fs.probe && g_fs.failed != failed0 && nlog < 40)
+-        LOG("[nvn] frame step: the run at hold %d after the probe lasted under %.0f s, counted as a failed probe (CPU %d%% on performance cores)%s", kmin, FSTEP_HOLD_MAX / 60, g_fs_pshare, ++nlog == 40 ? "; further changes only counted below" : "");
++        LOG("[nvn] frame step: the run at hold %d after the probe lasted under %.0f s, counted as a failed probe (return hold %d, CPU %d%% on performance cores)%s", target0, FSTEP_HOLD_MAX / 60, g_fs.k, g_fs_pshare, ++nlog == 40 ? "; further changes only counted below" : "");
+     if (o->presents % 1800 == 0) {   // game time against real time (1.000 = normal speed; lower when a device cannot hold 20 fps or after long stalls)
+         uint64_t vs = __atomic_load_n((uint64_t *)(dm_fps_state + 0x30), __ATOMIC_RELAXED) + fixed_sum, t = now_ns();
+         if (t0) LOG("[nvn] frame step: game time %.2f s in %.2f s (%.3f of real time); held 1 / 2 / 3 vsyncs %llu / %llu / %llu frames, %llu late, %llu vsyncs paid back, %.0f dropped, %llu up / %llu down (%llu probes, %llu failed trials)",
+diff --git a/dm/gfx/nvn/nvn_fstep.h b/dm/gfx/nvn/nvn_fstep.h
+index 9f80c4e..0ca553e 100644
+--- a/dm/gfx/nvn/nvn_fstep.h
++++ b/dm/gfx/nvn/nvn_fstep.h
+@@ -2,17 +2,23 @@
+ // Breath of the Wild 1.9.0) step the game by the vsyncs (1/60 s) the host hands them each frame, and the host keeps each frame on screen for k vsyncs (hle_nvn.c present_itv).
+ // At a steady rate the step is the time on screen: even motion, and only steps the games' own interval logic uses (60 / 30 / 20 fps). Real time the game falls behind (a late
+ // frame, a hitch) is a debt paid back one extra vsync per frame, so over time game time = real time. k follows the frames' cost: three late frames in a row step up to the cost
+-// (30 fps when 60 does not hold: no 40 fps steps on 120 Hz screens); 30 frames in a row whose cost would fit k − 1 try it, and a trial that fails waits twice as long before
+-// the next (1 s → 8 s), so a device on the edge does not flap.
+-// A probe is a trial back to kmin that the cost does not justify: while the caller reports the CPU slowed for reasons other than heat (an iPhone's performance controller
++// (30 fps when 60 does not hold: no 40 fps steps on 120 Hz screens) when the frames at k also fall short of it on average (FSTEP_LATE over the last FSTEP_RUN frames); 30 frames
++// in a row whose cost fits k − 1's full budget try it. Failed trials wait twice as long (1 s → 8 s), independently per target.
++// The average: a frame late by FSTEP_LATE is the rate of a hold that does not hold (53 fps is not 60), but three such frames in a row among frames on time are not. Frames whose
++// cost scatters around k (Mario Kart World on an M4 Max: 20–30% of them 1–5 ms late, 57.5–61 fps and game time 0.99–1.02 of real time with no holds) met three in a row about once
++// a second and spent half the time at 30 or 20, up and down 30 times a session (issue #1823); a short hitch (pipeline compiles) stepped to 30 the same way. The late frames are
++// paid back by the step, so only a rate that falls short of k is worth a longer hold. Where the step cannot pay them back (120 fps, where the game steps by its target: a late
++// frame is slow motion) three late frames still raise the hold. The step goes to the cheapest of the three late frames' cost: a hitch as the third no longer meant 20 fps.
++// A game takes steps up to its stub's largest (smax; Mario Kart World's interval logic stops at 2): k and the paid-back step stay within it, or the frames held longer than the
++// game steps play in slow motion and the debt counted as paid is lost.
++// A probe is a trial at the next shorter hold that the cost does not justify: while the caller reports the CPU slowed for reasons other than heat (an iPhone's performance controller
+ // parks a game that waits out a long hold on the efficiency cores at half the clock, where its cost never fits k − 1 again), the hold-off alone starts one. Its first
+ // FSTEP_GRACE frames may be late without failing it, the time the controller needs to raise the clock for the shorter deadline; after them it is judged like a trial.
+-// A probe that holds leaves the hold-off as it is, and the run at kmin it starts must last FSTEP_HOLD_MAX (8 s) before the hold-off returns to 1 s: a shorter one counts as
+-// a failed probe, so a CPU that really cannot hold kmin is not probed every second.
++// A probe that holds leaves its target's hold-off as it is until its run lasts FSTEP_HOLD_MAX (8 s): a shorter run counts as a failure. Failure returns to its starting hold,
++// not the ceiling of a frame at the failed deadline, and waits FSTEP_GRACE frames before judging the return hold: present snapshots / GPU times can still belong to the trial.
+ // A step up after a run at kmin of FSTEP_HOLD_MAX keeps the cost that held there, and a cost at the longer hold of at most FSTEP_SAME times it starts a probe too: the scene
+-// costs what it did, so the step up came from a hitch (Breath of the Wild on an iPhone: pipeline compiles after a cutscene). The fit trial alone does not bring such a game
+-// back: an iPhone lowers its GPU clock until the work fills most of the frame, so a GPU-bound game's cost sits near FSTEP_FIT at either hold (BotW: GPU 12.8–15.2 ms at hold
+-// 2, p50, where hold 1 had held for minutes; the same 4,900 draws took 5.8 ms after a trip to the background and 13.5 ms half a minute later).
++// costs what it did, so the step up came from a hitch (Breath of the Wild on an iPhone: pipeline compiles after a cutscene). Full-budget trials recover work that fits;
++// probes also cover costs inflated by waiting at a slower clock. Above the adjacent hold, bounded probes run even without a slowed report so 20 cannot latch forever.
+ // A cap that falls and rises again (a movie, hle_movie.c dm_movie_playing; the iOS thermal cap in hle_nvn.c) keeps what was learned at each kmin: the cost that held it
+ // (cref) and the GPU reference (nvn_fgpu below); and the frames after the cap rises are a probe with its grace, as the clocks are still set for the longer hold. Before, the
+ // rise set k to kmin with no grace, so three frames late while the clock rose stepped up again, with cref dropped at the cap change and a GPU reference taken at the 30 fps
+@@ -21,24 +27,37 @@
+ #pragma once
+ #include <math.h>
+ #include <stdint.h>
++#include <string.h>
+ 
+ #define FSTEP_MAX 3           // the largest step: both games' own interval logic uses 1–3 (BotW clamps to [2, 3], TOTK picks 2 or 3), so their integer readers never see 4
+ #define FSTEP_LATE 0.1        // a frame is late when it or its GPU work took this many vsyncs (1.7 ms) more than k: 53 fps is not 60 (start-to-start jitter on time is well below)
+-#define FSTEP_FIT 0.85        // a frame would fit k − 1 when its cost is at most this share of it
++#define FSTEP_SHORT_MAX 2.0  // a frame counts at most this many vsyncs past its hold toward the average (a load's stall is one long frame, not a rate)
++#define FSTEP_FIT 1.0         // use the target's full work budget; judge the actual deadline during the trial instead of reserving 15% headroom
+ #define FSTEP_RUN 30          // frames in a row that fit k − 1 before a trial, and frames a trial must hold
+ #define FSTEP_DEBT_MAX 15.0   // debt kept at most (0.25 s): the rest of a long stall (a load) is dropped, not replayed
+ #define FSTEP_HOLD0 60.0      // vsyncs since the last step up before a trial: 1 s, doubled after each failed trial up to 8 s
+ #define FSTEP_HOLD_MAX 480.0
+ #define FSTEP_GRACE 30        // a probe's first frames, whose lateness neither fails it nor counts toward a step up (the controller lowered the clock within 10 frames of a step to 30)
+ #define FSTEP_SAME 1.1        // the cost at the longer hold against the cost that held kmin: at most this much is the same scene (BotW at hold 2: 1.0–1.07 times its hold-1 GPU time)
++// The grace is renewed (nvn_fstep.ramp) while the probe's frames keep getting cheaper: a controller that raises the clock slowly is still raising it. macOS raises the GPU clock
++// of a game that misses its deadline at 85–100% GPU occupancy by about 100 MHz a second (Breath of the Wild on an M5 Pro: 338 → 432 MHz over a 33-frame probe, GPU 24.8 → 18.5 ms,
++// then the probe failed at 22 ms frames; hold 1 needs about 560 MHz there), where the iPhone's controller settles within the 30 frames. A window of FSTEP_GRACE frames whose
++// second half cost at most 1 − FSTEP_RAMP of its first half, and had a late frame (a window on time is judged as a trial), starts another, up to FSTEP_PROBE_MAX frames in all
++#define FSTEP_RAMP 0.05       // the fall in cost from one half of a grace window to the next that shows the clock still rising (the per-frame noise of a 25 ms frame is 4%, of 15 frames 1%)
++#define FSTEP_PROBE_MAX 180   // grace frames a probe may take in all (3 s at 60 fps): a clock that keeps rising without reaching the hold is not waited for longer
+ 
+ typedef struct {
+     int k, step;              // vsyncs each frame stays on screen; the step handed to the game for the next frame (k, or k + 1 while paying back)
+     int kmin;                 // the last call's kmin (a lower one takes effect at once)
+     double debt;              // real time the game is behind, in vsyncs
+     int late_run, fit_run, trial;   // late frames in a row; frames in a row whose cost fits k − 1; frames left of a trial at k − 1 (0 = none)
+-    int probe, grace;         // 1: the trial in progress is a probe; 2: a probe held and its run at kmin has not ended yet; frames left of the probe's grace
+-    double hold, since;       // vsyncs a trial waits for after a step up; vsyncs since the last step up
++    int probe, grace;         // 1: a probe trial is running; 2: it held; frames left of its clock-ramp grace
++    int target, fallback, settle;   // trial's hold and return hold; feedback / clock settling frames after returning from a failed trial
++    int ramp;                 // set by the caller (kept): 1 = a probe's grace is renewed while its frames keep getting cheaper (FSTEP_RAMP; the host's DM_FSTEP_PROBE_RAMP)
++    double pa, pb; int plate, ptotal;   // the current grace window: the cost of its first and second halves (sums), its late frames; grace frames this probe has taken in all
++    double hold, since;       // next target's retry backoff (for diagnostics); vsyncs at this hold / since a completed trial
++    double retry_hold[FSTEP_MAX + 1], retry_since[FSTEP_MAX + 1];   // backoff and elapsed vsyncs for each trial target, independent of failures at another rate
++    int per_vsync;            // set by the caller: the ticks a 1/60 s vsync is (0 = 1). At 120 fps the unit is 1/120 s (hle_nvn.c fps_high), and the waits between trials stay the same real time
+     double shown_slack;       // vsyncs a frame on time may show longer than k (set by the caller): one refresh on screens whose rate is not a multiple of 60; the cost keeps FSTEP_LATE
+     int screen;               // set by the caller before each call, then cleared: 0 = judge lateness by shown and cost; 1 = the screen showed a recent frame on time, 2 = late. With present
+                               // snapshots (nvn_mtl.m) the game runs ahead of the screen and a frame that runs long is absorbed, so only what the screen shows counts
+@@ -47,48 +66,80 @@ typedef struct {
+     double ccur; int ck, cn;  // the cost of the frames on time at the longer hold ck (running mean) and their count
+     int ckmin;                // the kmin run, crun and cref belong to
+     double cref_at[FSTEP_MAX + 1];   // cref of each kmin, kept while another kmin is in force
++    double over[FSTEP_RUN], over_sum; int over_i, over_k;   // the last FSTEP_RUN frames at the hold over_k: shown − k of each (clamped), their sum; the next slot
++    double last_cost[3];      // the last three frames' costs, oldest first
++    int smax;                 // set by the caller: the largest step the game takes (its stub's STEP_MAX; 0 = FSTEP_MAX)
++    int no_payback;           // set by the caller: 1 = the game does not take the step (120 fps: it steps by its target), so three late frames raise the hold whatever the average
+     uint64_t late, paid, ups, downs, failed, probes; double dropped;   // statistics for the log
+ } nvn_fstep;
+ 
+ // Whether the cost at the longer hold is the cost that held kmin (a probe without a slowed report)
+ static inline int nvn_fstep_same(const nvn_fstep *s) { return s->cref > 0 && s->cn >= FSTEP_RUN && s->ccur <= FSTEP_SAME * s->cref; }
+ 
++// A trial always tests the next shorter hold. A failed faster trial must return here before judging the sustainable rate again.
++static inline void nvn_fstep_trial(nvn_fstep *s, int probe) {
++    s->fallback = s->k; s->target = --s->k; s->downs++; s->trial = FSTEP_RUN;
++    s->probe = probe; s->grace = probe ? FSTEP_GRACE : 0; s->settle = 0;
++    s->fit_run = s->late_run = 0; s->since = 0; s->pa = s->pb = 0; s->plate = s->ptotal = 0;
++}
++
+ // Once per frame. shown: real time since the previous frame's start, in vsyncs; cost: the frame's work, max(CPU, GPU), in vsyncs (a GPU that cannot keep up makes frames late too); kmin: 1 at a 60 fps cap, 2 at 30;
+ // kmax: the longest hold (FSTEP_MAX; 2 at a 30 fps cap, where the display link runs at 30 Hz and holds only even counts); fixed: a step the game has set itself (BotW's
+-// VFR override; 0 = none), which the host then holds as it is; slow: the CPU runs below its speed for reasons other than heat, so a cost above k − 1 is no evidence
+-// against kmin (probes). Returns the step for the next frame; s->k is how long that frame stays on screen
++// VFR override; 0 = none), which the host then holds as it is; slow: the caller reports a CPU/GPU slowdown, so cost at the longer hold need not rule out an adjacent probe.
++// Returns the step for the next frame; s->k is how long that frame stays on screen
+ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int kmin, int kmax, int fixed, int slow) {
++    const double hold0 = FSTEP_HOLD0 * (s->per_vsync ? s->per_vsync : 1), hold_max = FSTEP_HOLD_MAX * (s->per_vsync ? s->per_vsync : 1);
+     if (kmin < 1) kmin = 1;
+-    if (kmax > FSTEP_MAX) kmax = FSTEP_MAX;
++    const int smax = s->smax > 0 && s->smax < FSTEP_MAX ? s->smax : FSTEP_MAX;
++    if (kmax > smax) kmax = smax;
++    if (kmin > smax) kmin = smax;
+     if (kmax < kmin) kmax = kmin;
+-    if (!s->hold) s->hold = FSTEP_HOLD0;
++    for (int k = 1; k <= FSTEP_MAX; k++) {
++        if (!s->retry_hold[k]) s->retry_hold[k] = hold0;
++        s->retry_since[k] = fmin(hold_max, s->retry_since[k] + shown);
++    }
++    if (!s->hold) s->hold = hold0;
+     if (fixed > 0) {   // the game's own step: speed is right by construction, nothing to pay back
+-        s->k = s->step = fixed < FSTEP_MAX ? fixed : FSTEP_MAX;
++        s->k = s->step = fixed < smax ? fixed : smax;
+         s->debt = 0; s->late_run = s->fit_run = s->trial = s->probe = s->grace = 0; s->run = 0;
++        s->target = s->fallback = s->settle = 0;
+         s->kmin = FSTEP_MAX + 1;   // when it ends, k starts again from kmin
+         return s->step;
+     }
+     if (!s->k) { s->k = s->step = s->kmin = kmin; return s->step; }   // first frame: nothing measured yet
+     int held = s->k;   // the frame that just ended stayed on screen this long
++    if (held != s->over_k) { s->over_k = held; s->over_sum = 0; s->over_i = 0; memset(s->over, 0, sizeof s->over); }   // judged against the hold in force, not the frames before a step
++    double over = shown - held; if (over < -1) over = -1; if (over > FSTEP_SHORT_MAX) over = FSTEP_SHORT_MAX;
++    s->over_sum += over - s->over[s->over_i]; s->over[s->over_i] = over; s->over_i = (s->over_i + 1) % FSTEP_RUN;
++    s->last_cost[0] = s->last_cost[1]; s->last_cost[1] = s->last_cost[2]; s->last_cost[2] = cost;
+     s->debt += shown - s->step;
+     if (s->debt > FSTEP_DEBT_MAX) { s->dropped += s->debt - FSTEP_DEBT_MAX; s->debt = FSTEP_DEBT_MAX; }
+     if (s->debt < -1) s->debt = -1;   // ahead (a frame shorter than its step): nothing slows the game down, so at most one vsync is remembered
+     s->since += shown;
++    if (s->probe == 2 && s->since >= hold_max) s->retry_hold[s->target] = hold0;
+     int cap_probe = kmin < s->kmin && s->kmin <= FSTEP_MAX && s->k > kmin;
+-    if (cap_probe) {   // the cap rose: a probe at once, whose grace covers the clocks still set for the longer hold
+-        s->k = kmin; s->probes++; s->trial = FSTEP_RUN; s->probe = 1; s->grace = FSTEP_GRACE; s->fit_run = s->late_run = 0;
+-    } else if (kmin < s->kmin || s->k < kmin) s->k = kmin;   // the game's own step ended, or the cap fell
+-    if (s->k > kmax) s->k = kmax;
++    if (cap_probe) {   // release a cap one level at a time; the old cap's frame does not consume the new trial's grace
++        nvn_fstep_trial(s, 1); s->probes++;
++    } else if (kmin < s->kmin || s->k < kmin || s->k > kmax) {
++        s->k = kmin; s->trial = s->probe = s->grace = s->settle = s->late_run = s->fit_run = 0;
++        s->target = s->fallback = 0; s->since = 0;
++    }
+     s->kmin = kmin;
+     int scr = s->screen; s->screen = 0;
+-    int late = scr ? scr == 2 : shown > held + FSTEP_LATE + s->shown_slack || cost > held + FSTEP_LATE, grace = s->grace > 0;
+-    if (grace && !cap_probe) s->grace--;   // the completed frame at the old cap does not consume the new hold's grace
++    int settling = s->settle > 0;
++    if (settling) s->settle--;
++    int late = scr ? scr == 2 : shown > held + FSTEP_LATE + s->shown_slack || cost > held + FSTEP_LATE, grace = s->grace > 0 || settling;
++    if (s->grace && !cap_probe) {   // the completed frame at the old cap does not consume the new hold's grace
++        if (s->grace > FSTEP_GRACE / 2) s->pa += cost; else s->pb += cost;
++        s->plate += late; s->ptotal++;
++        if (!--s->grace && s->ramp && s->plate && s->ptotal + FSTEP_GRACE <= FSTEP_PROBE_MAX && s->pb <= (1 - FSTEP_RAMP) * s->pa) { s->grace = FSTEP_GRACE; s->pa = s->pb = 0; s->plate = 0; }   // still getting cheaper: another window
++    }
+     if (late) { s->late++; s->late_run = grace ? 0 : s->late_run + 1; s->fit_run = 0; } else s->late_run = 0;
+     // The cost of the frames on time (a hitch is not what the scene costs): at kmin, and at the longer hold
+     if (kmin != s->ckmin) {   // another cap: its run starts over, and what held it before comes back
+         if (s->ckmin >= 1 && s->ckmin <= FSTEP_MAX) {
+             // A cap can end a sustained run before any hitch saved its cost. Short runs keep the earlier proven reference.
+-            if (s->run >= FSTEP_HOLD_MAX && s->crun > 0) s->cref = s->crun;
++            if (s->run >= hold_max && s->crun > 0) s->cref = s->crun;
+             s->cref_at[s->ckmin] = s->cref;
+         }
+         s->ckmin = kmin; s->run = s->crun = 0; s->cref = kmin <= FSTEP_MAX ? s->cref_at[kmin] : 0;
+@@ -101,21 +152,40 @@ static inline int nvn_fstep_next(nvn_fstep *s, double shown, double cost, int km
+         if (held != s->ck) { s->ck = held; s->cn = 0; }
+         if (!late && fits) { s->ccur = s->cn ? s->ccur + (cost - s->ccur) / 8 : cost; s->cn++; }
+     }
+-    if (s->late_run >= 3 && s->k < kmax) {   // step up to the cost, at least one vsync
+-        int want = (int)ceil(cost - 0.05);
++    // A rate below k over the last FSTEP_RUN frames (the slots not filled yet since the hold changed count as on time); the screen's verdict (present snapshots) is its own
++    int short_of_k = scr || s->no_payback || s->over_sum > FSTEP_LATE * FSTEP_RUN;
++    if (s->late_run >= 3 && s->k < kmax && short_of_k) {   // step up to the cost of the cheapest of the three late frames, at least one vsync
++        double c3 = s->last_cost[0] < s->last_cost[1] ? s->last_cost[0] : s->last_cost[1]; if (s->last_cost[2] < c3) c3 = s->last_cost[2];
++        int want = (int)ceil(c3 - 0.05);
+         if (want < s->k + 1) want = s->k + 1;
+         if (want > kmax) want = kmax;
+-        if (s->trial || (s->probe == 2 && s->since < FSTEP_HOLD_MAX)) { s->failed++; s->trial = 0; s->hold = s->hold * 2 < FSTEP_HOLD_MAX ? s->hold * 2 : FSTEP_HOLD_MAX; }
+-        else if (s->probe == 2) s->hold = FSTEP_HOLD0;   // the probe's run at kmin lasted
+-        if (held == kmin && s->run >= FSTEP_HOLD_MAX) s->cref = s->crun;   // kmin held 8 s at this cost
++        if (s->trial || (s->probe == 2 && s->since < hold_max)) {
++            int target = s->target;
++            s->failed++; s->trial = 0;
++            s->retry_hold[target] = fmin(hold_max, s->retry_hold[target] * 2);
++            s->retry_since[target] = 0;
++            want = s->fallback < kmax ? s->fallback : kmax;
++            s->settle = FSTEP_GRACE;   // old GPU timings / present snapshots belong to the failed trial, not to this returned hold
++        } else if (s->probe == 2) s->retry_hold[s->target] = hold0;   // the probe's run lasted
++        if (held == kmin && s->run >= hold_max) s->cref = s->crun;   // kmin held 8 s at this cost
+         s->k = want; s->ups++; s->late_run = s->fit_run = 0; s->since = 0; s->probe = 0;
+-    } else if (s->trial && !grace && !--s->trial) { if (s->probe) { s->probe = 2; s->since = 0; } else s->hold = FSTEP_HOLD0; }   // the trial held (a probe's run at kmin is judged at the next step up)
+-    if (!late) s->fit_run = s->k > kmin && cost <= FSTEP_FIT * (s->k - 1) ? s->fit_run + 1 : 0;
+-    if (s->fit_run >= FSTEP_RUN && s->since >= s->hold && !s->trial) { s->k--; s->downs++; s->trial = FSTEP_RUN; s->fit_run = 0; }
+-    else if ((slow || nvn_fstep_same(s)) && s->k > kmin && s->since >= s->hold && !s->trial) {   // probe: straight to kmin, so the controller sees the whole deadline
+-        s->k = kmin; s->downs++; s->probes++; s->trial = FSTEP_RUN; s->probe = 1; s->grace = FSTEP_GRACE; s->fit_run = s->late_run = 0;
++        s->retry_since[want - 1] = 0;
++        s->over_k = 0;   // discard the failed deadline's lateness history before evaluating the return hold
++    } else if (s->trial && !grace && !--s->trial) {
++        if (s->probe) s->probe = 2; else s->retry_hold[s->target] = hold0;
++        s->since = 0;
++    }
++    // Use each target's whole budget; the trial then tests actual presentation rather than demanding unused performance in advance.
++    int next = s->k > kmin ? s->k - 1 : kmin;
++    s->hold = s->retry_hold[next];
++    if (!late && !settling) s->fit_run = s->k > kmin && cost <= FSTEP_FIT * next ? s->fit_run + 1 : 0;
++    if (s->k > kmin && s->since >= hold0 && s->retry_since[next] >= s->hold && !s->trial && !s->settle && !settling) {
++        if (s->fit_run >= FSTEP_RUN) nvn_fstep_trial(s, 0);
++        else if (s->k > kmin + 1 || slow || nvn_fstep_same(s)) {   // at 20, test 30 even without a clock signal: the cost at the longer hold can be self-fulfilling
++            nvn_fstep_trial(s, 1); s->probes++;
++        }
+     }
+-    s->step = s->k + (s->debt >= 1 && s->k < FSTEP_MAX);
++    s->step = s->k + (s->debt >= 1 && s->k < smax);
+     s->paid += s->step > s->k;
+     return s->step;
+ }
 diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
+index 818c6a9..5fb2073 100644
 --- a/dm/gfx/nvn/nvn_mtl.m
 +++ b/dm/gfx/nvn/nvn_mtl.m
-@@ -3362,7 +3362,7 @@
+@@ -683,6 +683,10 @@ static void defer_reset(void); static void defer_fallback(void);
+ typedef struct { int kind; volatile uint32_t *val; uint32_t mode, v; uint64_t addr; uint32_t type; void *vis; uint32_t seg; } post_op;   // vis: the visibility slot table for kind 3, the readback for kind 4; seg: the segment it was encoded in (sub_cut)
+ static void mirror_rb_land(void *m);   // kind 4: a GPU copy's bytes read back into the destination texture's storage (mirror_readback)
+ static uint32_t g_seg;   // Index of the segment being encoded in this submission (0 until the first sub_cut)
++static _Atomic unsigned g_seg_inflight;   // Segments and final submissions awaiting GPU feedback.
++static uint64_t g_stat_draw, g_cut_draw0, g_setrt_n;
++static int g_split_resume;
++static void pass_split_try(void);
+ typedef struct seg_clk seg_clk; static seg_clk *g_sclk; static void seg_clk_put(seg_clk *c);   // Counter timestamps by segment (see gpu_ticks)
+ // ---------- Conditional rendering (profile render_cond) ----------
+ // SetRenderEnableConditional(mode, rec) enables rendering if the 64-bit counter of the report at rec equals (RENDER_IF_EQUAL) or differs from (RENDER_IF_NOT_EQUAL) the one at
+@@ -860,7 +864,7 @@ void mtl_prepare(void) {
+     if (!g_warm_started && prepare_on()) { mtl_init(); shmap_load(); }
+ }
+ void mtl_sub_begin(void) {
+-    mtl_init(); g_sub_serial++; g_seg = 0; seg_clk_put(g_sclk); g_sclk = NULL; g_rc_npend = 0; g_rc_skip = 0;
++    mtl_init(); g_sub_serial++; g_seg = 0; g_cut_draw0 = g_stat_draw; g_setrt_n++; g_split_resume = 0; seg_clk_put(g_sclk); g_sclk = NULL; g_rc_npend = 0; g_rc_skip = 0;
+     defer_drain();
+     defer_reset();
+     mtl_prepare();   // done by then in the submit entry; the replay tool (nvn_replay) reaches it here
+@@ -1598,6 +1602,7 @@ uint64_t mtl_sub_commit(void) {
+     pthread_mutex_unlock(&g_post_mu);
+     [o addFeedbackHandler:^(id<MTL4CommitFeedback> cb) {
+         gpu_tag_done(gpu_f, cb.GPUStartTime, cb.GPUEndTime);
++        atomic_fetch_sub_explicit(&g_seg_inflight, 1, memory_order_relaxed);
+         if (ws_on()) ws_fb(fence, cb.GPUEndTime);
+         uint64_t c0 = 0, c1 = 0; if (seg_ts()) { c0 = gpu_s_guest_ns(cb.GPUStartTime); c1 = gpu_s_guest_ns(cb.GPUEndTime); }
+         if (cb.error) { atomic_store(&g_last_commit_error, 1); static int n, nv; int victim = [cb.error.description containsString:@"InnocentVictim"]; if (victim ? nv++ < 1 : n++ < 8) MLOG("[RED] command buffer error details fence=%llu: %s | GPU %.3f→%.3f", (unsigned long long)fence, cb.error.description.UTF8String, cb.GPUStartTime, cb.GPUEndTime); if (!victim) MLOG("[RED] state of the failed submission fence=%llu: %s", (unsigned long long)fence, cctx.UTF8String); MLOG("[RED] command buffer execution error: %s", cb.error.localizedDescription.UTF8String); }
+@@ -1609,6 +1614,7 @@ uint64_t mtl_sub_commit(void) {
+     if (g_gp_state == 1 && !gp_active()) { int gn = g_gp_n; gp_lab *gl = malloc(sizeof(gp_lab) * (gn ? gn : 1)); memcpy(gl, g_gp_lab, sizeof(gp_lab) * gn); uint64_t gf = g_gp_frame; g_gp_state = 2; atomic_store(&g_gp_busy, 1);
+         [o addFeedbackHandler:^(id<MTL4CommitFeedback> f) { (void)f; gp_report(gn, gl, gf); }]; }
+     [g_cb endCommandBuffer];
++    atomic_fetch_add_explicit(&g_seg_inflight, 1, memory_order_relaxed);
+     rec_commit(g_cb, o);
+     rec_signal(g_ev, fence);
+     rec_drain();
+@@ -3362,7 +3368,7 @@ static int g_enc_mode;          // How the current encoder was opened (rp_begin_
  static int g_geo_omit_colors, g_enc_geo_nocolor;
  static int g_rt_range_active, g_rt_range_pending;
  static int g_rt_merged;         // The current pass has already been continued (at least one same-target SetRenderTargets was merged in)
@@ -10,7 +339,7 @@ diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
  static int g_defer_replaying;
  static void fz_end(void);   // Wrap-up of the readable-tile pass merge (defined before draw)
  static void defer_fallback(void);
-@@ -5061,7 +5061,7 @@
+@@ -5061,7 +5067,7 @@ static void bare_dims(NSUInteger *w, NSUInteger *h) {
  static int prog_swrites(NvProg *pr) {
      int w = 0;
      for (int st = 0; pr && st < 6; st++) { __unsafe_unretained NvShader *sh = pr->sh[st]; if (!sh) continue;
@@ -19,7 +348,7 @@ diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
      return w;
  }
  static void order_note(NvProg *pr) {   // after each draw of the pass: does it read memory in a stage after the vertex stage (anything bound there but samplers and driver data)
-@@ -7265,7 +7265,7 @@
+@@ -7265,7 +7271,7 @@ static int img_atomic_ok(id<MTLTexture> t, const nvn_rbind *b) {
      return pf_r32i(t.pixelFormat) && tex_atomic_capable(base) && t.textureType == (MTLTextureType)b->dtt && t.sampleCount == 1;
  }
  // Snapshot substitution for same-pass feedback sampling (registered by fb_prepare, used by encode_args; see the notes before draw)
@@ -28,7 +357,21 @@ diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
  static __unsafe_unretained id<MTLTexture> g_fb_src[4]; static __strong id<MTLTexture> g_fb_use[4]; static uint64_t g_fb_rid[4];
  static uint8_t g_args_dirty[6] = {1, 1, 1, 1, 1, 1};
  static uint64_t g_args_reg_seen, g_args_dirty_seen, g_args_ser_seen;
-@@ -9354,7 +9354,7 @@
+@@ -7898,11 +7904,12 @@ static int ds_scan(const uint8_t *p, ds_st *ds, int depth) {
+ static const uint8_t *g_exec_cur;   // The op currently being replayed (inclusive)
+ static void sd_need(sd_att *t, int why) { if (!t->state) { t->state = 1; t->why = (uint8_t)why; } }   // why: 1 a draw reads it as a texture 2 as an attachment, drawn before cleared 3 copy 4 texture clear 5 scanned to the end undecided 6 no start point / index unavailable
+ static int sdx_decide(uint8_t st[SD_ATT_MAX]);   // Store lookahead decision (for the index see mtl_sub_index)
++static int g_split_store;   // The resumed pass will load its attachments.
+ static void sd_finish(void) {
+     if (!g_nsd) return;
+     uint8_t nst[SD_ATT_MAX];
+     // Unchanged, loaded attachments already have their content in memory. Their proof depends only on writes in this pass, independently of future bindless readers or the optional lookahead.
+-    if (tbdr_on() && sdx_decide(nst)) { for (int i = 0; i < g_nsd; i++) if (nst[i] == 2) g_sd[i].state = 2; else sd_need(&g_sd[i], nst[i] >> 2); }
++    if (tbdr_on() && !g_split_store && sdx_decide(nst)) { for (int i = 0; i < g_nsd; i++) if (nst[i] == 2) g_sd[i].state = 2; else sd_need(&g_sd[i], nst[i] >> 2); }
+     else for (int i = 0; i < g_nsd; i++) sd_need(&g_sd[i], 6);   // Pass ended outside the list / index unavailable: always write back
+     for (int i = 0; i < g_nsd; i++) {
+         sd_att *t = &g_sd[i]; int udc_dead = udc_on() && t->load && !t->wrote;
+@@ -9354,7 +9361,7 @@ void ms_after(void) {
  // a fresh snapshot for each took the Mac's GPU time from about 4 to 28 ms a frame, reuse until a barrier needs about ten a frame (GPU time within the noise of none).
  // DM_NVN_FB_SNAP=0 none, all a fresh snapshot for every draw sampling an attachment of its pass (diagnostic)
  static int g_fb_mode = -1;   // 0 none, 1 writers with reuse until a barrier, 2 every sampling draw, fresh
@@ -37,10 +380,104 @@ diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
  static uint64_t g_fb_pass = UINT64_MAX; static uint32_t g_fb_wmask, g_fb_rmask;   // the current Metal render pass: color attachments written so far, sampled directly
  typedef struct { uint64_t ser, bar, sub; int lv, sl; __strong id<MTLTexture> snap; } fb_cache_t;
  static fb_cache_t g_fbc[8]; static int g_fbc_next;
+@@ -10194,6 +10201,7 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
+     if (!mdx_on && ((di && di->mdi_cnt && !mdi_live(di->mdi_cnt, di->mdi_i)) || (dw && dw->mdi_cnt && !mdi_live(dw->mdi_cnt, dw->mdi_i)))) return;   // past the multi-draw's count
+     if (mdx_on && mdx_next(dw, di)) return;   // the next draw of a masked multi-draw: only the draw is encoded
+     g_mdxc.next = NULL;
++    if (g_enc && !g_geo_program && !mdx_on && !S.tf_on) pass_split_try();
+     if (!S.prog) { RED_ONCE(18, "no program bound before the draw"); PD("Z %llu draw skipped: no program bound", g_stat_pass + !g_enc); return; }
+     __unsafe_unretained NvProg *pr = g_geo_program ? g_geo_program : prog_get(S.prog);
+     image_prepare(pr, 0x1f);
+@@ -10282,7 +10290,8 @@ static void draw_(const p_draw *dw, const p_draw_idx *di) {
+     // The deferral decision comes after hoist_try: hoisted pure-clear render passes are skipped in the lookahead, and only then can P's same-target continuation segment be recognized
+     if (!g_enc && tbdr_on() && !g_geo_program && !defer_has_in_p() && !g_defer_replaying && !g_fz.active && !g_fz_checking && g_exec_next) { defer_try(dw, di); if (g_defer_cur->active && g_defer_cur->in_p) return; }
+     if (!g_enc && tbdr_on() && !g_fz_checking && !g_geo_program) fuse_try();   // Readable tile render pass merge is on by default; when the structure / same-pixel proof does not hold it still falls back to a normal render pass, and it is not re-entered during the CHECK redraw
+-    if (!g_enc && !tbdr_on() && !g_geo_program && cshoist_on()) cs_hoist_try(pr, dw, di);   // see DM_NVN_CS_HOIST
++    if (!g_enc && !tbdr_on() && !g_geo_program && cshoist_on() && !g_split_resume) cs_hoist_try(pr, dw, di);   // see DM_NVN_CS_HOIST
++    g_split_resume = 0;
+     int need = g_enc || !tbdr_on() ? 3 : pass_ds_need(), mode = defer_q_draw ? 0 : need == 0 ? 2 : need == 2 ? 3 : need == 1 ? 4 : 0;   // 2 attach neither, 3 attach stencil only, 4 attach depth only
+     int skip_d = mode != 0;
+     if (!g_enc) { g_fd_dw = dw; g_fd_di = di; }
+@@ -11236,12 +11245,14 @@ int mtl_fps_target(void) { static int env = -2; if (env == -2) { const char *e =
+ // recorded a copy from it (main+0x305e64, frame start) and before that frame's submit had even returned: the host was building pipelines inside the submit for 300 ms, and committed the
+ // copy only at its end, so the subtitle band's gradient (BC3, 32x512) came out as the next texture's blocks. Committed at the first pass boundary, the copies run while the host encodes the rest
+ static int cut_draws(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_NVN_CUT"); v = e ? atoi(e) : 64; MLOG("segmented submission: a segment is submitted between passes every %d draws (DM_NVN_CUT, 0 = off)", v); } return v; }
+-static uint64_t g_cut_draw0, g_cut_sub, g_cuts, g_copy_cuts;
+-static void sub_cut(void) {
++static uint64_t g_cuts, g_copy_cuts;
++static int sub_cut_ready(void) {
+     int n = cut_draws();
+-    if (!g_cb || g_enc) return;
+-    if (g_cut_sub != g_sub_serial) { g_cut_sub = g_sub_serial; g_cut_draw0 = g_stat_draw; }   // count from the start of each submission
+-    if ((!g_cut_copy && (n <= 0 || g_stat_draw - g_cut_draw0 < (uint64_t)n)) || g_hoist_n || g_defer_nact || g_defer_pend || g_fz.active || g_rt_merged) return;
++    return g_cb && (g_cut_copy || (n > 0 && g_stat_draw - g_cut_draw0 >= (uint64_t)n))
++        && !g_hoist_n && !g_defer_nact && !g_defer_pend && !g_fz.active && !g_rt_merged;
++}
++static void sub_cut(void) {
++    if (g_enc || !sub_cut_ready()) return;
+     if (g_cut_copy) g_copy_cuts++;
+     g_cut_copy = 0;
+     if (g_blit) { enc_b_end(g_blit); g_blit = nil; }
+@@ -11252,11 +11263,13 @@ static void sub_cut(void) {
+     MTL4CommitOptions *o = [MTL4CommitOptions new];
+     [o addFeedbackHandler:^(id<MTL4CommitFeedback> cb) {
+         gpu_tag_done(f, cb.GPUStartTime, cb.GPUEndTime);
++        atomic_fetch_sub_explicit(&g_seg_inflight, 1, memory_order_relaxed);
+         if (sc) { if (k < SEG_CLK_N) { atomic_store(&sc->t[k][0], gpu_s_guest_ns(cb.GPUStartTime)); atomic_store(&sc->t[k][1], gpu_s_guest_ns(cb.GPUEndTime)); } seg_clk_put(sc); }
+         if (cb.error) { atomic_store(&g_last_commit_error, 1); static int k; if (k++ < 8) MLOG("[RED] segment command buffer execution error: %s", cb.error.description.UTF8String); }
+     }];
+     res_commit();
+     [g_cb endCommandBuffer];
++    atomic_fetch_add_explicit(&g_seg_inflight, 1, memory_order_relaxed);
+     rec_commit(g_cb, o);
+     if (rec_on()) rec_publish();   // the segment reaches the encode thread now, not when its block of records fills
+     g_cb = rec_cb_new();
+@@ -11264,6 +11277,31 @@ static void sub_cut(void) {
+     g_cut_draw0 = g_stat_draw;
+     if (!g_cuts++) MLOG("segmented submission: first segment submitted at frame %llu pass %llu", (unsigned long long)f, (unsigned long long)g_stat_pass);
+ }
++// Commit a bounded part of a long render pass while the GPU is idle. Only split
++// passes whose attachments can be stored and loaded by an ordinary render pass.
++static void pass_split_try(void) {
++    static int min_draws = -1;
++    static uint64_t last_target, splits;
++    static unsigned target_splits;
++    if (min_draws < 0) {
++        const char *value = getenv("DM_NVN_PASS_SPLIT");
++        min_draws = value ? atoi(value) : 256;
++        if (min_draws < 0) min_draws = 0;
++    }
++    if (!min_draws || g_stat_draw - g_cut_draw0 < (uint64_t)min_draws ||
++        atomic_load_explicit(&g_seg_inflight, memory_order_relaxed) || !sub_cut_ready()) return;
++    if (g_enc_mode != 0 || g_rt_range_active || g_rt_range_pending || g_sm_pass ||
++        g_defer_replaying || g_fz_checking || g_lp.count || g_pass_swrite || g_nbcrt || dm_fg_enabled()) return;
++    if (last_target != g_setrt_n) { last_target = g_setrt_n; target_splits = 0; }
++    if (target_splits >= 2) return;
++    target_splits++;
++    g_split_store = 1;
++    rp_end();
++    g_split_store = 0;
++    sub_cut();
++    g_split_resume = 1;
++    if (!splits++) MLOG("pass split: submitted a long render pass in segments (DM_NVN_PASS_SPLIT=%d)", min_draws);
++}
+ uint64_t mtl_cut_count(void) { return g_cuts; }
+ uint64_t mtl_copy_cut_count(void) { return g_copy_cuts; }
+ 
+@@ -11478,6 +11516,8 @@ void mtl_exec(const uint8_t *p) {
+                 PD("Y update_ub cmd=%p src=%#llx dst=%#llx bytes=%llu f=%g,%g,%g,%g", p, (unsigned long long)((const uint8_t *)a + 16), (unsigned long long)d, (unsigned long long)n,
+                    n >= 4 ? ((const float *)((const uint8_t *)a + 16))[0] : 0.f, n >= 8 ? ((const float *)((const uint8_t *)a + 16))[1] : 0.f, n >= 12 ? ((const float *)((const uint8_t *)a + 16))[2] : 0.f, n >= 16 ? ((const float *)((const uint8_t *)a + 16))[3] : 0.f); mtl_sub_update((const uint8_t *)a + 16, d, n); break; }
+             case OP_SET_RT: {
++                g_setrt_n++;
++                g_split_resume = 0;
+                 seated_dock_finish();
+                 const p_set_rt *r = a;
+                 PD("Y set_rt cmd=%p same=%d open=%d previous_pass=%llu colors=%d depth=%llu", p, R.has_rt && rt_same(&R.rt, r), g_enc != nil,
 diff --git a/dm/gfx/tests/Makefile b/dm/gfx/tests/Makefile
+index 5402fa7..7337e4c 100644
 --- a/dm/gfx/tests/Makefile
 +++ b/dm/gfx/tests/Makefile
-@@ -245,6 +245,8 @@
+@@ -245,6 +245,8 @@ t_geometry: t_geometry.m $(MTL_T_DEP)
  check_t_geometry: RUN_ENV = MTL_DEBUG_LAYER=1
  t_feedback: t_feedback.m $(MTL_T_DEP)
  	clang $(CFLAGS) -fobjc-arc -o $@ t_feedback.m $(MTL_T_SRC) $(FW)
@@ -50,13 +487,13 @@ diff --git a/dm/gfx/tests/Makefile b/dm/gfx/tests/Makefile
  	clang $(CFLAGS) -fobjc-arc -o $@ t_rast_discard.m $(MTL_T_SRC) $(FW)
  t_queue_origin: t_queue_origin.m $(MTL_T_DEP)
 diff --git a/dm/gfx/tests/t_feedback.m b/dm/gfx/tests/t_feedback.m
+index a2d4ee4..0673c58 100644
 --- a/dm/gfx/tests/t_feedback.m
 +++ b/dm/gfx/tests/t_feedback.m
-@@ -9,6 +9,57 @@
- static int checks, failed;
+@@ -10,6 +10,57 @@ static int checks, failed;
  static NvProg *barrier_writer;
  #define CHECK(c, label) do { checks++; if (!(c)) { failed++; fprintf(stderr, "FAIL: %s\n", label); } } while (0)
-+
+ 
 +// No GPU needed: the present thread samples production diagnostics while the
 +// encode thread changes counters. Run separately under ThreadSanitizer.
 +enum { FEEDBACK_STATS_ITERATIONS = 200000 };
@@ -107,10 +544,11 @@ diff --git a/dm/gfx/tests/t_feedback.m b/dm/gfx/tests/t_feedback.m
 +    puts("feedback diagnostic counters: PASS (concurrent encode/present, no GPU)");
 +    return 0;
 +}
- 
++
  static id<MTLTexture> target(tex_t *t, uint64_t serial) {
      *t = (tex_t){.magic=MAGIC('T','E','X',0), .serial=serial};
-@@ -195,6 +246,8 @@
+     t->d = (nvn_texdesc){.target=NVN_TEXTURE_TARGET_2D, .format=NVN_FORMAT_RGBA8,
+@@ -195,6 +246,8 @@ static void view_case(NvProg *pr, id<MTLRenderPipelineState> pipeline) {
      mtl_tex_release(&source); mtl_tex_release(&output);
  }
  int main(void) { @autoreleasepool {
@@ -119,10 +557,313 @@ diff --git a/dm/gfx/tests/t_feedback.m b/dm/gfx/tests/t_feedback.m
      setenv("DM_NVN_TBDR", "0", 1);
      mtl_init(); NSError *error = nil;
      id<MTLLibrary> lib = [g_dev newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
+diff --git a/dm/gfx/tests/t_fstep.c b/dm/gfx/tests/t_fstep.c
+index be0678f..3a5d02b 100644
+--- a/dm/gfx/tests/t_fstep.c
++++ b/dm/gfx/tests/t_fstep.c
+@@ -18,7 +18,23 @@ static void run(sim *m, int n, double w, int kmin, int kmax, int fixed) {
+     }
+ }
+ 
++// A hitch that steps hold 1 up: six frames of 1.6 vsyncs (pipeline compiles), 3.6 vsyncs behind in the last 30 frames, more than FSTEP_LATE a frame on average. Three such
++// frames among frames on time are paid back by the step and keep hold 1 (below)
++static void hitch(sim *m) { run(m, 6, 1.6, 1, 3, 0); }
++
+ int main(void) {
++    {   // 120 fps (hle_nvn.c fps_high): kmin 1, kmax 2, in ticks of 1/120 s. The target follows the hold, so a hold above what frames take is the game at the right speed
++        sim m = {0}; m.s.per_vsync = 2; m.s.no_payback = 1;
++        run(&m, 120, 0.7, 1, 2, 0); check(m.s.k == 1, "120 fps: frames of 5.8 ms hold 120");
++        check(m.s.hold == FSTEP_HOLD0 * 2, "120 fps: the wait before a trial is the same real time");
++        run(&m, 10, 1.6, 1, 2, 0); check(m.s.k == 2, "120 fps: frames of 13 ms step down to 60");
++        run(&m, 600, 1.6, 1, 2, 0); check(m.s.k == 2, "120 fps: they stay at 60 while they do not fit");
++        run(&m, 60, 4.0, 1, 2, 0); check(m.s.k == 2, "120 fps: 33 ms frames stop at 60, never a longer hold");
++        run(&m, 1200, 0.7, 1, 2, 0); check(m.s.k == 1, "120 fps: frames that fit return to 120");
++        sim c = {0}; c.s.per_vsync = 2; c.s.no_payback = 1;
++        run(&c, 120, 0.7, 1, 2, 0); run(&c, 30, 0.7, 2, 2, 0); check(c.s.k == 2, "120 fps: a cap of 60 (a movie, a 60 Hz screen) holds two ticks");
++        run(&c, 120, 0.7, 1, 2, 0); check(c.s.k == 1, "120 fps: the cap's end returns to 120");
++    }
+     char b[160];
+     {   sim m = {0}; run(&m, 600, 0.5, 1, 3, 0);
+         check(m.s.k == 1 && m.s.ups == 0 && m.s.paid == 0 && m.game == m.real, "steady 60: hold 1, step 1, game time = real time");
+@@ -29,6 +45,37 @@ int main(void) {
+         snprintf(b, sizeof b, "  game time %.0f against real time %.2f (debt %.2f)", m.game, m.real, m.s.debt);
+         check(m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01 && m.s.debt < 1, b);
+     }
++    {   // Mario Kart World on an M4 Max (issue #1823): frames scattered around one vsync, three in a row late by 4 ms every 20 frames, the rest on time. The rate holds 60
++        // and the step pays the late frames back, so hold 1 stays (three late frames alone stepped to 30 every second)
++        sim m = {0}; run(&m, 120, 0.5, 1, 3, 0);
++        for (int i = 0; i < 3000; i++) run(&m, 1, i % 20 < 3 ? 1.25 : 0.9, 1, 3, 0);
++        snprintf(b, sizeof b, "near-misses, 3 of every 20 frames late by 4 ms: hold 1 (k %d, ups %llu, late %llu)", m.s.k, (unsigned long long)m.s.ups, (unsigned long long)m.s.late);
++        check(m.s.k == 1 && m.s.ups == 0 && m.s.late >= 400, b);
++        snprintf(b, sizeof b, "  game time %.0f against real time %.2f (debt %.2f, paid %llu)", m.game, m.real, m.s.debt, (unsigned long long)m.s.paid);
++        check(m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01 && m.s.paid > 0, b);
++        sim h = {0}; run(&h, 120, 0.5, 1, 3, 0); run(&h, 600, 0.9, 1, 3, 0); run(&h, 3, 1.6, 1, 3, 0); run(&h, 60, 0.9, 1, 3, 0);
++        check(h.s.k == 1 && h.s.ups == 0, "  a hitch of three 27 ms frames among frames on time: hold 1");
++    }
++    {   // a scene at 1.3 vsyncs whose eleventh late frame is a 50 ms hitch: the step goes to the cheapest of the last three (2), not to the hitch (3)
++        sim m = {0}; run(&m, 120, 0.5, 1, 3, 0); run(&m, 10, 1.3, 1, 3, 0);
++        check(m.s.k == 1, "scene at 1.3 vsyncs: ten late frames are 3 vsyncs behind, not yet short of hold 1");
++        run(&m, 1, 3.0, 1, 3, 0);
++        snprintf(b, sizeof b, "  a 3-vsync frame then: hold 2, not 3 (k %d)", m.s.k);
++        check(m.s.k == 2 && m.s.ups == 1, b);
++    }
++    {   // a game whose stub takes steps up to 2 (Mario Kart World's STEP_MAX): frames of 2.6 vsyncs stop at hold 2, and no step above 2 is handed out
++        sim m = {0}; m.s.smax = 2; int over = 0;
++        run(&m, 120, 0.5, 1, 3, 0);
++        for (int i = 0; i < 600; i++) { run(&m, 1, i < 300 ? 2.6 : 1.3, 1, 3, 0); over += m.next > 2; }
++        snprintf(b, sizeof b, "step cap 2: frames of 2.6 then 1.3 vsyncs hold 2 at most, steps at most 2 (k %d, steps over 2: %d)", m.s.k, over);
++        check(m.s.k == 2 && over == 0, b);
++        sim f = {0}; f.s.smax = 2; run(&f, 10, 0.5, 1, 3, 3);
++        check(f.s.k == 2 && f.next == 2, "  a step the game fixes at 3 is held at the cap");
++    }
++    {   // 120 fps (no payback: the game steps by its target, so a late frame is slow motion): three late frames step down to 60 whatever the average
++        sim m = {0}; m.s.per_vsync = 2; m.s.no_payback = 1; run(&m, 120, 0.7, 1, 2, 0); run(&m, 3, 1.25, 1, 2, 0);
++        check(m.s.k == 2, "120 fps, no payback: three frames late by 2 ms step down to 60");
++    }
+     {   sim m = {0}; run(&m, 120, 0.5, 1, 3, 0); run(&m, 300, 1.12, 1, 3, 0);   // 18.7 ms frames: 53 fps
+         check(m.s.k == 2 && m.s.ups == 1, "steady 18.7 ms frames (53 fps): 30 fps, not 53 with a payback every 8 frames");
+     }
+@@ -144,12 +191,12 @@ int main(void) {
+         sim m = {0}; run(&m, 60, 0.5, 1, 3, 0); run(&m, 300, 1.3, 1, 3, 0); m.slow = 1;
+         for (int i = 0; i < 1000 && m.s.probe != 2; i++) run(&m, 1, m.s.k == 1 ? 0.6 : 1.2, 1, 3, 0);
+         double hold0 = m.s.hold; uint64_t failed = m.s.failed;
+-        run(&m, 120, 0.6, 1, 3, 0); run(&m, 3, 1.5, 1, 3, 0);
++        run(&m, 120, 0.6, 1, 3, 0); hitch(&m);
+         snprintf(b, sizeof b, "slowed, hold 1 lasts 2 s after the probe: counted as failed (failed %llu, hold-off %.0f → %.0f vsyncs)", (unsigned long long)m.s.failed, hold0, m.s.hold);
+         check(m.s.k == 2 && m.s.failed == failed + 1 && m.s.hold == 2 * hold0 && m.s.probe == 0, b);
+         for (int i = 0; i < 2000 && m.s.probe != 2; i++) run(&m, 1, m.s.k == 1 ? 0.6 : 1.2, 1, 3, 0);
+         hold0 = m.s.hold; failed = m.s.failed;
+-        run(&m, 600, 0.6, 1, 3, 0); run(&m, 3, 1.5, 1, 3, 0);
++        run(&m, 600, 0.6, 1, 3, 0); hitch(&m);
+         snprintf(b, sizeof b, "  hold 1 lasts 10 s after the next probe: the hold-off returns to 1 s (failed %llu, hold-off %.0f → %.0f vsyncs)", (unsigned long long)m.s.failed, hold0, m.s.hold);
+         check(m.s.k == 2 && m.s.failed == failed && hold0 == 120 && m.s.hold == FSTEP_HOLD0, b);
+     }
+@@ -194,11 +241,11 @@ int main(void) {
+         snprintf(b, sizeof b, "  probes %.0f, %.0f, %.0f vsyncs apart; game time %.0f against real time %.2f (debt %.2f)", gaps[1], gaps[2], gaps[3], m.game, m.real, m.s.debt);
+         check(gaps[1] >= 120 && gaps[2] >= 240 && gaps[3] >= 480 && m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01, b);
+     }
+-    {   // Breath of the Wild on an iPhone (2026-10-21): frames of 0.80 / 0.92 vsyncs at hold 1 for 20 s, three pipeline compiles step to 2, and the scene costs the same there:
++    {   // Breath of the Wild on an iPhone (2026-10-21): frames of 0.80 / 0.92 vsyncs at hold 1 for 20 s, pipeline compiles step to 2, and the scene costs the same there:
+         // every other frame is above FSTEP_FIT, so no 30 fit in a row; the cost that held hold 1 starts one probe, which holds
+         sim m = {0};
+         for (int i = 0; i < 1200; i++) run(&m, 1, i % 2 ? 0.92 : 0.80, 1, 3, 0);
+-        run(&m, 3, 1.6, 1, 3, 0);
++        hitch(&m);
+         int stepped = m.s.k == 2; double ref = m.s.cref;
+         for (int i = 0; i < 600; i++) run(&m, 1, i % 2 ? 0.92 : 0.80, 1, 3, 0);
+         snprintf(b, sizeof b, "hitch after 20 s at hold 1, same cost at hold 2 (BotW): one probe back that holds (k %d, probes %llu, failed %llu)", m.s.k, (unsigned long long)m.s.probes, (unsigned long long)m.s.failed);
+@@ -214,22 +261,22 @@ int main(void) {
+         for (int i = 0; i < 600; i++) run(&m, 1, i % 2 ? 0.92 : 0.80, 1, 3, 0);
+         check(m.s.k == 1 && m.s.probes == 1 && m.s.failed == 0, "  the scene gets lighter again, back to the cost that held: one probe back that holds");
+     }
+-    {   // hold 1 held only 5 s before the hitch: that run proves nothing (a device that steps up every few seconds keeps 30 rather than flap)
++    {   // No long-run reference yet, but the full target budget justifies an ordinary trial after the hitch.
+         sim m = {0};
+         for (int i = 0; i < 300; i++) run(&m, 1, i % 2 ? 0.92 : 0.80, 1, 3, 0);
+-        run(&m, 3, 1.6, 1, 3, 0);
++        hitch(&m);
+         for (int i = 0; i < 2000; i++) run(&m, 1, i % 2 ? 0.92 : 0.80, 1, 3, 0);
+-        check(m.s.k == 2 && m.s.probes == 0 && m.s.cref == 0, "hitch after 5 s at hold 1: no cost that held, no probe");
++        check(m.s.k == 1 && m.s.probes == 0 && m.s.cref == 0, "hitch after 5 s at hold 1: fitting work recovers without a proven reference or probe");
+     }
+-    {   // the cost at hold 2 is what held, but hold 1 no longer fits (1.3 there): each probe fails, the probes spread out 1 → 2 → 4 → 8 s, and the cost that held is kept
++    {   // Hold 2 costs 1.04: just outside the full hold-1 budget but within 1.1 of its proven 0.96. The same-cost probe still covers this clock-dependent case.
+         sim m = {0}; double last = 0, gaps[5]; int ng = 0; uint64_t probes = 0;
+-        run(&m, 1200, 0.86, 1, 3, 0); run(&m, 3, 1.6, 1, 3, 0);
++        run(&m, 1200, 0.96, 1, 3, 0); hitch(&m);
+         for (int i = 0; i < 6000 && ng < 5; i++) {
+-            run(&m, 1, m.s.k == 1 ? 1.3 : 0.86, 1, 3, 0);
++            run(&m, 1, m.s.k == 1 ? 1.3 : 1.04, 1, 3, 0);
+             if (m.s.probes != probes) { probes = m.s.probes; gaps[ng++] = m.real - last; last = m.real; }
+         }
+         snprintf(b, sizeof b, "same cost at hold 2 but hold 1 does not fit: probes fail (%llu of %llu), cost that held kept at %.2f", (unsigned long long)m.s.failed, (unsigned long long)m.s.probes, m.s.cref);
+-        check(ng == 5 && m.s.failed >= 4 && m.s.cref > 0.85 && m.s.cref < 0.87, b);
++        check(ng == 5 && m.s.failed >= 4 && m.s.cref > 0.95 && m.s.cref < 0.97, b);
+         snprintf(b, sizeof b, "  probes %.0f, %.0f, %.0f, %.0f vsyncs apart; game time %.0f against real time %.2f (debt %.2f)", gaps[1], gaps[2], gaps[3], gaps[4], m.game, m.real, m.s.debt);
+         check(gaps[1] >= 120 && gaps[2] >= 240 && gaps[3] >= 480 && gaps[4] >= 480 && gaps[4] < 600 && m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01, b);
+     }
+@@ -240,11 +287,11 @@ int main(void) {
+         check(sustained ? m.s.cref_at[1] > 0.85 && m.s.cref_at[1] < 0.87 : m.s.cref_at[1] == 0,
+               sustained ? "first movie after 20 s at 60: save the sustained run without an earlier hitch"
+                         : "first movie after only 5 s at 60: no proven cost to save");
+-        run(&m, 60, 0.86, 1, 3, 0); uint64_t probes = m.s.probes; run(&m, 3, 1.6, 1, 3, 0);
++        run(&m, 60, 0.86, 1, 3, 0); hitch(&m);
+         for (int i = 0; i < 1200; i++) run(&m, 1, m.s.k == 1 ? 0.86 : 0.9, 1, 3, 0);
+-        check(sustained ? m.s.k == 1 && m.s.probes > probes : m.s.k == 2 && m.s.probes == probes,
+-              sustained ? "  hitch 1 s after the first movie: the saved run brings 60 back"
+-                        : "  hitch after a short unproven run: keep 30 without a same-cost probe");
++        check(m.s.k == 1,
++              sustained ? "  hitch 1 s after the first movie: recover 60 with its reference or fitting work"
++                        : "  hitch after a short unproven run: fitting work alone recovers 60");
+     }
+     {   // Later movies keep the last proven cost through short runs, and replace it after another sustained run at a different cost.
+         sim m = {0}; run(&m, 1200, 0.86, 1, 3, 0); run(&m, 120, 0.5, 2, 2, 0);
+@@ -253,17 +300,17 @@ int main(void) {
+         run(&m, 1200, 0.6, 1, 3, 0); run(&m, 120, 0.5, 2, 2, 0);
+         check(m.s.cref_at[1] > 0.59 && m.s.cref_at[1] < 0.61, "  another sustained run before a movie: update the proven cost");
+     }
+-    {   sim m = {0}; run(&m, 1200, 0.86, 1, 3, 0); run(&m, 3, 1.6, 1, 3, 0); double held = m.s.cref; run(&m, 1, 0.5, 2, 3, 0);
++    {   sim m = {0}; run(&m, 1200, 0.86, 1, 3, 0); hitch(&m); double held = m.s.cref; run(&m, 1, 0.5, 2, 3, 0);
+         check(held > 0.85 && m.s.cref == 0 && m.s.run <= 2, "movie flag (kmin 2): the cost that held kmin 1 is set aside");
+         run(&m, 120, 0.5, 2, 3, 0); run(&m, 1, 0.5, 1, 3, 0);
+         check(m.s.cref == held, "  movie ends (kmin 1): the cost that held kmin 1 comes back");
+     }
+     {   // Tears of the Kingdom's prerendered movies set a 30 cap (kmin 2). A GPU-bound game at 0.86 vsyncs at hold 1 and 0.9 at hold 2 (the clock lowered for the longer hold)
+-        // has learned the cost that held hold 1 from a hitch; after a 10 s movie, pipeline compiles 1 s in (three frames of 1.6) step it up before 8 s at hold 1 relearn it
+-        sim m = {0}; run(&m, 1200, 0.86, 1, 3, 0); run(&m, 3, 1.6, 1, 3, 0);
++        // has learned the cost that held hold 1 from a hitch; after a 10 s movie, pipeline compiles 1 s in (hitch) step it up before 8 s at hold 1 relearn it
++        sim m = {0}; run(&m, 1200, 0.86, 1, 3, 0); hitch(&m);
+         for (int i = 0; i < 1200; i++) run(&m, 1, m.s.k == 1 ? 0.86 : 0.9, 1, 3, 0);
+         double held = m.s.cref; int at1 = 0;
+-        run(&m, 600, 0.5, 2, 2, 0); run(&m, 60, 0.86, 1, 3, 0); run(&m, 3, 1.6, 1, 3, 0);
++        run(&m, 600, 0.5, 2, 2, 0); run(&m, 60, 0.86, 1, 3, 0); hitch(&m);
+         for (int i = 0; i < 1200; i++) { run(&m, 1, m.s.k == 1 ? 0.86 : 0.9, 1, 3, 0); at1 += i >= 600 && m.s.k == 1; }
+         snprintf(b, sizeof b, "  a hitch 1 s after a movie: the cost that held hold 1 starts a probe (k %d, at hold 1 %d of the last 600)", m.s.k, at1);
+         check(held > 0.85 && m.s.k == 1 && at1 == 600, b);
+@@ -303,12 +350,136 @@ int main(void) {
+                 nvn_fstep_next(&s, ms * 60 / 1000, 0.6, 1, 3, 0, 0);
+             }
+             snprintf(b, sizeof b, sl ? "165 Hz, cheap frames at hold 3, one refresh of slack: trials back to 2 and 1 (k %d, downs %llu)"
+-                                     : "  without the slack the 54.5 ms frames count as late: hold 3 (20 fps) for good (k %d, downs %llu)", s.k, (unsigned long long)s.downs);
+-            check(sl ? s.k == 1 && s.downs == 2 : s.k == 3 && s.downs == 0, b);
++                                     : "  without slack, false lateness prevents 60 despite adjacent recovery probes (k %d, downs %llu)", s.k, (unsigned long long)s.downs);
++            check(sl ? s.k == 1 && s.downs == 2 : s.k > 1 && s.probes > 0, b);
+         }
+         sim m = {0}; m.s.shown_slack = 60.0 / 165; run(&m, 60, 0.5, 1, 3, 0); run(&m, 300, 1.32, 1, 3, 0);
+         check(m.s.k == 2, "  the slack does not hide work: 22 ms frames still step to hold 2");
+     }
++    {   // A controller that raises the clock slowly (the Mac): the probe's frames at hold 1 start at 1.5 vsyncs and get 0.6% cheaper each frame, so they fit only after about 52 frames.
++        // Without the ramp rule the probe fails after its 30 grace frames and 3 late ones; with it (nvn_fstep.ramp) the grace is renewed while the frames keep getting cheaper and the probe holds
++        for (int ramp = 0; ramp <= 1; ramp++) {
++            sim m = {0}; run(&m, 60, 0.5, 1, 3, 0); run(&m, 300, 1.3, 1, 3, 0); m.slow = 1; m.s.ramp = ramp;
++            int at1 = 0, first_len = -1;
++            for (int i = 0; i < 400; i++) {
++                double w = m.s.k == 1 ? fmax(0.6, 1.5 * pow(0.994, at1)) : 1.2;
++                run(&m, 1, w, 1, 3, 0);
++                if (m.s.k == 1) at1++; else if (at1 && first_len < 0) first_len = at1;
++            }
++            if (!ramp) {
++                snprintf(b, sizeof b, "slowed, the clock rises slowly: without the ramp rule the probe fails after grace + 3 frames (%d frames at hold 1, failed %llu)", first_len, (unsigned long long)m.s.failed);
++                check(first_len == FSTEP_GRACE + 3 && m.s.failed >= 1, b);
++            } else {
++                snprintf(b, sizeof b, "  with it the grace is renewed twice and the probe holds (k %d, probes %llu, failed %llu, grace frames %d)", m.s.k, (unsigned long long)m.s.probes, (unsigned long long)m.s.failed, m.s.ptotal);
++                check(m.s.k == 1 && m.s.probes == 1 && m.s.failed == 0 && m.s.probe == 2 && m.s.trial == 0 && m.s.ptotal == 3 * FSTEP_GRACE && first_len < 0, b);
++                snprintf(b, sizeof b, "  its late frames are paid back: game time %.0f against real time %.2f (debt %.2f)", m.game, m.real, m.s.debt);
++                check(m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01 && m.s.dropped == 0, b);
++            }
++        }
++    }
++    {   // The ramp rule with a cost that does not fall (1.5 flat), one that falls and then stops short of the hold (1.6 down to 1.3), and one that keeps falling but never reaches it (3.0 at 0.5% a frame):
++        // the probe lasts grace + 3, two windows + 3, and FSTEP_PROBE_MAX + 3 frames
++        static const char *const what[] = {"ramp rule, the cost does not fall: the probe lasts its grace + 3 late frames as before (%d frames at hold 1)",
++                                           "  the cost falls, then holds at 1.3: one more window, then the probe fails (%d frames at hold 1)",
++                                           "  the cost keeps falling without reaching the hold: the grace ends at FSTEP_PROBE_MAX (%d frames at hold 1, failed %llu)"};
++        static const int want[] = {FSTEP_GRACE + 3, 2 * FSTEP_GRACE + 3, FSTEP_PROBE_MAX + 3};
++        for (int c = 0; c < 3; c++) {
++            sim m = {0}; run(&m, 60, 0.5, 1, 3, 0); run(&m, 300, 1.3, 1, 3, 0); m.slow = 1; m.s.ramp = 1;
++            int at1 = 0, first_len = -1;
++            for (int i = 0; i < 600 && first_len < 0; i++) {
++                double w = m.s.k != 1 ? 1.2 : c == 0 ? 1.5 : c == 1 ? fmax(1.3, 1.6 * pow(0.99, at1)) : 3.0 * pow(0.995, at1);
++                run(&m, 1, w, 1, 3, 0);
++                if (m.s.k == 1) at1++; else if (at1 && first_len < 0) first_len = at1;
++            }
++            snprintf(b, sizeof b, what[c], first_len, (unsigned long long)m.s.failed);
++            check(first_len == want[c] && m.s.k == 2 && m.s.failed == 1, b);
++        }
++    }
++    {   // 20 fps must not trap a scene that fits 30 but lacks the old 15% headroom (28.3 ms).
++        for (int ms = 28; ms <= 33; ms++) {
++            sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3};
++            run(&m, 600, ms * 60.0 / 1000, 1, 3, 0);
++            snprintf(b, sizeof b, "20 fps, constant %d ms work: recover to 30, without probing 60", ms);
++            check(m.s.k == 2 && m.s.downs == 1, b);
++        }
++    }
++    {   // A shortened deadline may take time to raise the clock. 30 fits, 60 does not: never jump 20 -> 60, or skip the proven 30 on failure.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3, .slow = 1};
++        int at2 = 0, skipped = 0, fell3 = 0;
++        for (int i = 0; i < 2400; i++) {
++            int old = m.s.k;
++            run(&m, 1, old == 1 ? 2.3 : 1.75, 1, 3, 0);
++            skipped += old == 3 && m.s.k == 1;
++            fell3 += old == 1 && m.s.k == 3;
++            at2 += i >= 1200 && m.s.k == 2;
++        }
++        snprintf(b, sizeof b, "30 fits, 60 fails: keep 30 (last 1200: %d at 30; skipped %d; fell to 20 %d)", at2, skipped, fell3);
++        check(m.s.k == 2 && at2 > 1000 && !skipped && !fell3 && m.s.failed >= 3, b);
++        check(fabs(m.real - m.game - m.s.debt - m.s.dropped) < 1.01, "  failed probes preserve game time accounting");
++    }
++    {   // Old present snapshots / GPU costs can report the failed 60 fps trial for another eight presents after returning to 30.
++        sim m = {0}; run(&m, 300, 1.5, 1, 3, 0); m.slow = 1;
++        for (int i = 0; i < 600 && !m.s.failed; i++) run(&m, 1, m.s.k == 1 ? 2.4 : 1.5, 1, 3, 0);
++        m.slow = 0;
++        for (int i = 0; i < 8; i++) { m.s.screen = 2; run(&m, 1, 2.4, 1, 3, 0); }
++        run(&m, 120, 1.75, 1, 3, 0);
++        check(m.s.k == 2 && m.s.ups == 2, "failed 60 trial: stale feedback does not push the proven 30 down to 20");
++    }
++    {   // Failure at 60 backs off that trial, not recovery from 20 to 30 after a later heavy scene.
++        sim m = {0}; run(&m, 300, 1.5, 1, 3, 0); m.slow = 1;
++        for (int i = 0; i < 5000 && (m.s.failed < 3 || m.s.k != 2); i++) run(&m, 1, m.s.k == 1 ? 1.5 : 1.2, 1, 3, 0);
++        m.slow = 0; run(&m, 120, 2.4, 1, 3, 0);
++        check(m.s.k == 3, "genuinely heavy 40 ms work can still lower 30 to 20");
++        run(&m, 40, 1.75, 1, 3, 0);
++        check(m.s.k == 2, "  failed 60 trials do not delay recovery to 30 behind their 8-second backoff");
++    }
++    {   // A genuinely 40 ms scene cannot hold 30: probes are adjacent and bounded, and failed 30 trials back off.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3, .slow = 1}; int at1 = 0; uint64_t downs = 0; double last = 0, gap = 1e9;
++        for (int i = 0; i < 4000; i++) {
++            run(&m, 1, 2.4, 1, 3, 0); at1 += m.s.k == 1;
++            if (m.s.downs != downs) { if (m.s.failed >= 3 && last) gap = fmin(gap, m.real - last); last = m.real; downs = m.s.downs; }
++        }
++        check(m.s.k == 3 && !at1 && m.s.failed >= 3 && gap >= FSTEP_HOLD_MAX, "40 ms scene: stay at 20, no 60 probe, failed 30 trials back off to 8 seconds");
++    }
++    {   // fps_hold=off bounds the hold at kmin; time compensation still runs.
++        sim m = {0}; run(&m, 600, 1.75, 1, 1, 0);
++        check(m.s.k == 1 && !m.s.ups && !m.s.downs && m.s.paid > 0, "hold off: no automatic lower rate, game time compensation remains");
++        check(fabs(m.real - m.game - m.s.debt - m.s.dropped) < 1.01, "  hold off: game time tracks real time");
++    }
++    {   // A light scene still reaches 60, with an actual trial at 30 first, even with a slowed report.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3, .slow = 1}; int at2 = 0, skipped = 0;
++        for (int i = 0; i < 600; i++) { int old = m.s.k; run(&m, 1, 0.6, 1, 3, 0); at2 += m.s.k == 2; skipped += old == 3 && m.s.k == 1; }
++        check(m.s.k == 1 && at2 >= FSTEP_RUN && !skipped, "light scene: 20 -> sustained 30 -> 60, never a direct 20 -> 60 probe");
++    }
++    {   // A longer hold can slow a serial CPU/GPU chain without a low P-core share or a GPU-alone slowdown signal.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3};
++        for (int i = 0; i < 1200; i++) run(&m, 1, m.s.k == 3 ? 2.74 : 1.75, 1, 3, 0);
++        check(m.s.k == 2 && m.s.probes == 1 && !m.s.failed, "no clock signal: a bounded 20 -> 30 probe recovers the sustainable rate");
++    }
++    {   // Performance-first recovery uses the full 60 fps budget too: no slowed signal or long-run reference is required for 16 ms work.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3};
++        run(&m, 600, 0.96, 1, 3, 0);
++        check(m.s.k == 1 && m.s.downs == 2 && m.s.probes <= 1, "16 ms work: recover through 30 to 60 without the old 15% reserve");
++    }
++    {   // Slowed clock at 20; the 30 fps probe needs 20 frames to settle, then 29 ms work holds it. Failed 60 probes return to 30.
++        sim m = {.s = {.k = 3, .step = 3, .kmin = 1}, .next = 3, .slow = 1}; int at2 = 0;
++        for (int i = 0; i < 1200; i++) {
++            double w = m.s.k == 3 ? 2.2 : m.s.k == 2 ? (at2++ < 20 ? 2.2 : 1.75) : 2.3;
++            run(&m, 1, w, 1, 3, 0);
++        }
++        m.slow = 0;
++        for (int i = 0; i < 60; i++) run(&m, 1, m.s.k == 1 ? 2.3 : 1.75, 1, 3, 0);   // finish any trial in progress at the sampling boundary
++        snprintf(b, sizeof b, "20 -> 30 probe tolerates clock ramp; retain 30 (k %d, at30 %d, failed %llu)", m.s.k, at2, (unsigned long long)m.s.failed);
++        check(m.s.k == 2 && at2 > 900, b);
++    }
++    {   // A cap or the game's own override cancels a trial; stale fallback state must not defeat either.
++        sim m = {0}; run(&m, 300, 1.5, 1, 3, 0); m.slow = 1;
++        for (int i = 0; i < 600 && m.s.probe != 1; i++) run(&m, 1, 1.5, 1, 3, 0);
++        run(&m, 120, 2.4, 2, 2, 0);
++        check(m.s.k == 2 && !m.s.trial && !m.s.probe, "a 30 fps cap cancels a 60 trial and its fallback state");
++        run(&m, 60, 0.5, 1, 3, 3);
++        check(m.s.k == 3 && m.next == 3 && !m.s.trial && !m.s.probe, "a game's own fixed step cancels the trial and still takes precedence");
++    }
+     printf("== %d checks, %d failed ==\n", checks, fail);
+     return fail != 0;
+ }
 diff --git a/dm/host/botw_touch_layout.h b/dm/host/botw_touch_layout.h
+index b662781..a5d7240 100644
 --- a/dm/host/botw_touch_layout.h
 +++ b/dm/host/botw_touch_layout.h
-@@ -132,12 +132,22 @@
+@@ -132,12 +132,22 @@ static inline dm_touchpad_rect dm_botw_layout_control(const dm_botw_touch_layout
          float face_x = safe.x + safe.width - DM_TP_FACE_X*u - .3f*default_gap;
          float face_y = base_y - DM_TP_FACE_GAP*3.1f*u - 100 + .8f*default_gap;
          float shield_y = face_y + .8f*default_gap;
@@ -147,10 +888,875 @@ diff --git a/dm/host/botw_touch_layout.h b/dm/host/botw_touch_layout.h
                  // At the default scale, A/B shrink by 10pt and Y grows by 10pt.
                  radius = DM_TP_FACE_R*u + (id == 3 ? 5.f/1.1f : id < 2 ? -5.f/1.1f : 0);
                  break;
+diff --git a/dm/host/hle_thread.c b/dm/host/hle_thread.c
+index 88fed5f..94eb902 100644
+--- a/dm/host/hle_thread.c
++++ b/dm/host/hle_thread.c
+@@ -86,6 +86,7 @@ typedef struct thr {
+     const uint32_t *whs; int whn;   // WaitSynchronization's handle array (guest memory, valid while the thread waits there): a signal wakes only waiters that hold the signalled object
+     int ctx_ok; uint64_t ctx_x[29], ctx_fp, ctx_lr, ctx_sp, ctx_pc; uint32_t ctx_pstate, ctx_fpcr, ctx_fpsr; __uint128_t ctx_v[32];
+     pthread_cond_t pcv;
++    _Atomic int sig_pend;   // Deferred condition signals still using this thread object.
+ } thr_t;
+ static thr_t *g_all;
+ extern __thread _Atomic int dm_host_work;   // declared in hle.h too; defined in hle_nvn.c
+@@ -93,6 +94,31 @@ static _Atomic uint64_t g_preempt_n, g_preempt_ns;   // same-core handoffs: coun
+ static int g_core_preempt;   // also check already-runnable peers after every thread SVC (profile / DM_PREEMPT)
+ 
+ static pthread_mutex_t G = PTHREAD_MUTEX_INITIALIZER;
++// G is taken, let go and waited on only through g_lock, g_unlock and g_cond_wait. A wake is signalled with G let go: signalled while the waker held G, the woken thread woke
++// into G still held and slept again on it (Breath of the Wild's main thread on the Mac: _pthread_mutex_firstfit_lock_slow under its cond_wait, 5-7% of its busy time).
++// wake() queues the thread on its waker's short list (t_wdef; past WDEF it signals at once), g_unlock signals the list after the unlock, and g_cond_wait, which can only let
++// G go inside the wait, first lets it go and returns as a spurious wakeup. thr_free waits out a signal still in flight to the thread it frees (sig_pend).
++// DM_WAKE_UNLOCKED=0 signals under G, as before
++enum { WDEF = 8 };
++static __thread struct thr *t_wdef[WDEF]; static __thread int t_nwdef;
++static int g_wake_unlocked = 1;
++static inline void wake_signal(struct thr *t) { pthread_cond_signal(&t->cv); atomic_fetch_sub_explicit(&t->sig_pend, 1, memory_order_release); }
++static inline void g_lock(void) {
++    pthread_mutex_lock(&G);
++    if (t_nwdef) die("thread lock: %d wakes still queued from an earlier hold (G let go without g_unlock)", t_nwdef);
++}
++static inline void g_unlock(void) {
++    int n = t_nwdef; struct thr *d[WDEF];
++    for (int i = 0; i < n; i++) d[i] = t_wdef[i];
++    t_nwdef = 0;
++    pthread_mutex_unlock(&G);
++    for (int i = 0; i < n; i++) wake_signal(d[i]);
++}
++// Wait on cv holding G (dl: CLOCK_REALTIME deadline, NULL none); as pthread_cond_wait, it may return early, and every caller rechecks its condition in a loop
++static inline int g_cond_wait(pthread_cond_t *cv, const struct timespec *dl) {
++    if (t_nwdef) { g_unlock(); g_lock(); return 0; }   // this hold's wakes first, with G let go: a spurious wakeup to the caller
++    return dl ? pthread_cond_timedwait(cv, &G, dl) : pthread_cond_wait(cv, &G);
++}
+ #define MAX_H 4096
+ static struct { int type; void *obj; } g_h[MAX_H];
+ static pthread_key_t g_keythr;
+@@ -143,10 +169,10 @@ static void hand_leave(thr_t *t) { t->nhand = 0; }
+ void dm_thread_native_wait(int entering) {
+     thr_t *t = pthread_getspecific(g_keythr);
+     if (!t) return;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     if (entering) { t->native_wait++; hand_leave(t); }
+     else { if (!t->native_wait) die("unbalanced native HLE wait"); t->native_wait--; }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ 
+ // The peers a handoff waits for are the ones it made runnable, not every runnable higher-priority thread of the core. The host runs a
+@@ -164,10 +190,10 @@ int dm_yield_to_core_peers(int all) {
+     if (self->mask & ~bit) return 0;
+     for (;;) {
+         int busy = 0;
+-        pthread_mutex_lock(&G);
++        g_lock();
+         for (thr_t *t = g_all; t && !busy; t = t->all)
+             if (t != self && t->started && !t->exited && !t->host_owned && t->mask == bit && t->prio < self->prio && thr_runnable(t) && (all || thr_in_handoff(t, self))) busy = 1;
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         if (!busy) return waited;
+         { struct timespec ts = {0, 50000}; nanosleep(&ts, 0); } waited = 1;
+     }
+@@ -211,8 +237,13 @@ static void note_runnable(thr_t *t) {
+         if (self->hand[i].by != t && self->hand[i].by->hand_epoch == self->hand[i].epoch) t->hand[t->nhand++] = self->hand[i];   // only handoffs still in progress
+     if (t->prio < self->prio && t->mask == 1ull << (self->core & 63) && !(self->mask & ~t->mask)) self->yield_pending = 1;   // a waker that can run on another core is not held (dm_yield_to_core_peers)
+ }
++// Holding G: signal t's condition once this hold of G ends (g_unlock / g_cond_wait), or now when the list is full
++static void wake_queue(thr_t *t) {
++    if (g_wake_unlocked && t_nwdef < WDEF) { atomic_fetch_add_explicit(&t->sig_pend, 1, memory_order_relaxed); t_wdef[t_nwdef++] = t; }
++    else pthread_cond_signal(&t->cv);
++}
+ static void wake(thr_t *t, int64_t res) {
+-    wait_unlink(t); t->wkind = 0; t->woke = 1; t->wres = res; pthread_cond_signal(&t->cv);
++    wait_unlink(t); t->wkind = 0; t->woke = 1; t->wres = res; wake_queue(t);
+     note_runnable(t);
+ }
+ // Suspend until woken or timed out (ns<0 infinite, 0 immediate timeout); returns wres or R_TIMEOUT
+@@ -231,8 +262,8 @@ static int64_t block(thr_t *t, int kind, int64_t ns) {
+             uint64_t now = guest_ns();
+             if (now >= guest_deadline) { wait_unlink(t); t->wkind = 0; return R_TIMEOUT; }
+             (void)(guest_deadline - now);
+-            rc = pthread_cond_wait(&t->cv, &G);
+-        } else rc = ns > 0 ? pthread_cond_timedwait(&t->cv, &G, &dl) : pthread_cond_wait(&t->cv, &G);
++            rc = g_cond_wait(&t->cv, NULL);
++        } else rc = ns > 0 ? g_cond_wait(&t->cv, &dl) : g_cond_wait(&t->cv, NULL);
+         if (rc == ETIMEDOUT && !t->woke && (!det_wait || guest_ns() >= guest_deadline)) { wait_unlink(t); t->wkind = 0; return R_TIMEOUT; }
+     }
+     return t->wres;
+@@ -295,21 +326,23 @@ static void *thread_main(void *p) {
+     thr_t *t = p;
+     pthread_setspecific(g_keythr, t);
+     // CreateThread may already have linked t into g_all: readers and SetThreadPriority hold G.
+-    pthread_mutex_lock(&G);
++    g_lock();
+     pthread_set_qos_class_self_np(prio_qos(t->prio), 0);
+     qos_class_t qc = QOS_CLASS_UNSPECIFIED; int rp = 0;
+     pthread_get_qos_class_np(pthread_self(), &qc, &rp); t->qos = (uint32_t)qc;
+     t->mport = pthread_mach_thread_np(pthread_self()); t->host_work = &dm_host_work;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     crash_thread_init();
+     guest_thread_init(); guest_thread_set_id(t->id);
+     guest_gate_stack(1);   // the guest runs on its own stack from dm_thread_enter on: this pthread's stack below this frame is where its SVCs run
+-    pthread_mutex_lock(&G); while (!t->started) pthread_cond_wait(&t->cv, &G); pthread_mutex_unlock(&G);
++    g_lock(); while (!t->started) g_cond_wait(&t->cv, NULL); g_unlock();
+     { char nb[48], hn[64]; snprintf(hn, sizeof hn, "%#x %s", t->handle, thr_name(t, nb, sizeof nb)); pthread_setname_np(hn); }   // the guest's name (set before StartThread) for sample / Instruments
+     dm_thread_enter(t->entry, t->arg, t->stack_top);   // Does not return: the guest must exit through ExitThread
+     die("guest thread entry returned");
+ }
+ static void thr_free(thr_t *t) {   // Holding G; unlink from the all-threads chain and free
++    for (int i = 0; i < t_nwdef; ) if (t_wdef[i] == t) { atomic_fetch_sub_explicit(&t->sig_pend, 1, memory_order_relaxed); t_wdef[i] = t_wdef[--t_nwdef]; } else i++;   // its own list: nothing left to wake
++    while (atomic_load_explicit(&t->sig_pend, memory_order_acquire)) sched_yield();   // another waker's signal after its unlock (it needs no G)
+     for (thr_t **p = &g_all; *p; p = &(*p)->all) if (*p == t) { *p = t->all; break; }
+     for (thr_t *u = g_all; u; u = u->all)   // no handoff entry may point at the freed object (note_runnable reads the waker's epoch)
+         for (int i = 0; i < u->nhand; ) if (u->hand[i].by == t) u->hand[i] = u->hand[--u->nhand]; else i++;
+@@ -319,12 +352,12 @@ static void wake_sync_waiters(const void *obj);
+ static void thread_exit(thr_t *t) {
+     t->exit_ns = now_ns(); t->exit_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
+     // No logging here: the exit happens on the guest thread's own stack (some are only a dozen or so KiB), and a printf with floating point would blow the stack (real-device smoke test: SIGBUS when LibcurlResolver exits, backtrace fprintf → __dtoa). Only the time is recorded, and it is printed later in the state dump
+-    pthread_mutex_lock(&G);
++    g_lock();
+     t->exited = 1;
+     wake_sync_waiters(t);   // Synchronization waiters on this thread re-check
+     pthread_setspecific(g_keythr, NULL);
+     if (t->closed) thr_free(t);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     pthread_exit(NULL);
+ }
+ void dm_thread_returned(void) { die("guest thread entry function returned (Horizon requires ExitThread)"); }
+@@ -341,7 +374,7 @@ static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
+     if (!t || !atomic_load(&t->pause_req) || atomic_load(&t->svc_regs)) return;
+     ucontext_t *uc = uc_; const struct __darwin_arm_thread_state64 *ss = &uc->uc_mcontext->__ss;
+     if (!module_of((void *)__darwin_arm_thread_state64_get_pc(*ss))) return;   // in host code: do not stop; the requester resends
+-    pthread_mutex_lock(&G);
++    g_lock();
+     if (t->pause_req) {
+         for (int i = 0; i < 29; i++) t->ctx_x[i] = ss->__x[i];
+         // x18 is the Apple platform register: the rewriter keeps the guest's x18 in its thread slot (patch_nso.py K18), and compiled game code may hold an object pointer there,
+@@ -352,27 +385,27 @@ static void on_pause_sig(int sig, siginfo_t *si, void *uc_) {
+         t->ctx_sp = __darwin_arm_thread_state64_get_sp(*ss) - 32; t->ctx_pc = __darwin_arm_thread_state64_get_pc(*ss); t->ctx_pstate = ss->__cpsr;
+         memcpy(t->ctx_v, uc->uc_mcontext->__ns.__v, sizeof t->ctx_v); t->ctx_fpcr = uc->uc_mcontext->__ns.__fpcr; t->ctx_fpsr = uc->uc_mcontext->__ns.__fpsr;
+         t->ctx_ok = 1; t->paused = 1; pthread_cond_broadcast(&t->pcv);
+-        while (t->pause_req) pthread_cond_wait(&t->pcv, &G);
++        while (t->pause_req) g_cond_wait(&t->pcv, NULL);
+         t->paused = 0; t->ctx_ok = 0;
+     }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ // called by the gate on SVC entry / exit (gate_dispatch in hle.c)
+ void thr_svc_enter(uint64_t *regs, uint64_t pc) {
+     thr_t *t = pthread_getspecific(g_keythr); if (!t) return;
+     t->svc_pc = pc; t->svc_x18 = (uint64_t)(uintptr_t)pthread_getspecific(g_key18); atomic_store(&t->svc_regs, regs); atomic_fetch_or(&t->svc_state, 1);
+     if (atomic_load_explicit(&t->qos_pending, memory_order_relaxed) && atomic_exchange(&t->qos_pending, 0)) {
+-        pthread_mutex_lock(&G); qos_apply(t); pthread_mutex_unlock(&G);
++        g_lock(); qos_apply(t); g_unlock();
+     }
+-    if (atomic_load(&t->pause_req)) { pthread_mutex_lock(&G); if (t->pause_req && !t->paused) { t->paused = 1; pthread_cond_broadcast(&t->pcv); } pthread_mutex_unlock(&G); }
++    if (atomic_load(&t->pause_req)) { g_lock(); if (t->pause_req && !t->paused) { t->paused = 1; pthread_cond_broadcast(&t->pcv); } g_unlock(); }
+ }
+ void thr_svc_leave(void) {
+     thr_t *t = pthread_getspecific(g_keythr); if (!t) return;
+     int in = 1; if (atomic_compare_exchange_strong(&t->svc_state, &in, 0)) { atomic_store(&t->svc_regs, NULL); return; }   // no pause requested: G is not needed (every other thread's SVC takes it)
+-    pthread_mutex_lock(&G);
+-    while (t->pause_req) { t->paused = 1; pthread_cond_broadcast(&t->pcv); pthread_cond_wait(&t->pcv, &G); }
++    g_lock();
++    while (t->pause_req) { t->paused = 1; pthread_cond_broadcast(&t->pcv); g_cond_wait(&t->pcv, NULL); }
+     t->paused = 0; atomic_fetch_and(&t->svc_state, ~1); atomic_store(&t->svc_regs, NULL);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ static void pause_install(void) {
+     struct sigaction sa = {.sa_sigaction = on_pause_sig, .sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART};
+@@ -464,7 +497,7 @@ static void *hitch_main(void *arg) {
+         seen = p; n++;
+         LOG("hitch dump %d: no present for %.1f ms", n, (now - p) / 1e6);
+         int nt = 0;
+-        pthread_mutex_lock(&G); for (thr_t *t = g_all; t && nt < 256; t = t->all) if (t->started && !t->exited) hitch_grab(t, &hs[nt++]); pthread_mutex_unlock(&G);
++        g_lock(); for (thr_t *t = g_all; t && nt < 256; t = t->all) if (t->started && !t->exited) hitch_grab(t, &hs[nt++]); g_unlock();
+         for (int k = 0; k < nt; k++) hitch_log(&hs[k]);
+     }
+     return NULL;
+@@ -479,6 +512,7 @@ uint32_t svc_thread_main_init(void) {
+     pthread_key_create(&g_keythr, NULL);
+     qos_map_init();
+     { const char *e = getenv("DM_PREEMPT"); g_core_preempt = e ? atoi(e) != 0 : DM_GAME_CORE_PREEMPT; }
++    { const char *e = getenv("DM_WAKE_UNLOCKED"); if (e) g_wake_unlocked = atoi(e) != 0; }
+     pause_install();
+     hitch_init();
+     thr_t *t = calloc(1, sizeof *t);
+@@ -490,7 +524,7 @@ uint32_t svc_thread_main_init(void) {
+     qos_apply(t);
+     qos_class_t qc = QOS_CLASS_UNSPECIFIED; int rp = 0;
+     pthread_get_qos_class_np(pthread_self(), &qc, &rp); t->qos = (uint32_t)qc;
+-    pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
++    g_lock(); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; t->all = g_all; g_all = t; g_unlock();
+     pthread_setspecific(g_keythr, t);
+     guest_thread_set_id(t->id);   // main.c ran guest_thread_init before this, and no guest code has run yet
+     pthread_setname_np("0x1001 main thread");
+@@ -502,13 +536,13 @@ static uint64_t g_main_yield_n, g_main_yield_ns;   // Written only by the guest
+ void dm_main_yield_stats(uint64_t *n, uint64_t *ns) { *n = g_main_yield_n; *ns = g_main_yield_ns; }
+ uint32_t dm_guest_work_qos(unsigned *count) {
+     uint32_t qos = QOS_CLASS_UNSPECIFIED; unsigned n = 0;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) {
+         if (t->handle == 0x1001) continue;
+         if (!n) qos = t->qos; else if (qos != t->qos) qos = UINT32_MAX;
+         n++;
+     }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     if (count) *count = n;
+     return qos;
+ }
+@@ -537,9 +571,9 @@ static void wake_sync_waiters(const void *obj) {
+ static int64_t now_mono_ns(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1000000000ll + ts.tv_nsec; }
+ void dm_guest_clock_advanced(void) {
+     if (!dm_detclock_enabled()) return;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_wait; t; t = t->next) if (t->wkind) pthread_cond_signal(&t->cv);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ 
+ // Handle thread / synchronization SVCs; returns 1 = handled
+@@ -553,44 +587,44 @@ static const char *thr_name(thr_t *t, char *nb, size_t n) {   // SDK ThreadType+
+ // All live guest threads (used by the sampler DM_SAMPLE=ms:*): fill the pthreads into out, return the count
+ int thr_list(pthread_t *out, int max) {
+     int n = 0;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t && n < max; t = t->all) if (!t->exited && t->started) out[n++] = t->pt;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return n;
+ }
+ // Soak readings (DM_SOAK): handle table usage, live guest threads, total thread objects (including exited but not yet freed)
+ void thr_counts(int *handles, int *live, int *objs) {
+     int nh = 0, nl = 0, no = 0;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (int i = 1; i < MAX_H; i++) nh += g_h[i].type != O_FREE;
+     for (thr_t *t = g_all; t; t = t->all) { no++; nl += t->started && !t->exited; }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     *handles = nh; *live = nl; *objs = no;
+ }
+ // The game's threads that hold a slot of the process's thread resource limit, as Horizon counts them: created (started or not) and not yet exited (GetInfo FreeThreadCount, hle_svc.c).
+ // Guest threads the host spawns for itself are not the game's
+ int thr_limit_used(void) {
+     int n = 0;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) n += !t->exited && !t->host_owned;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return n;
+ }
+ // Get the guest thread name by pthread (used by per-thread CPU sampling DM_THRCPU, memstat.m): returns 0 if not a guest thread
+ int thr_name_of(pthread_t pt, char *out, size_t n) {
+     int ok = 0; char nb[64];
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) if (t->pt == pt && !t->exited) { snprintf(out, n, "%#x %s", t->handle, thr_name(t, nb, sizeof nb)); ok = 1; break; }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return ok;
+ }
+ uint32_t thr_cur_handle(void) { thr_t *t = pthread_getspecific(g_keythr); return t ? t->handle : 0; }   // Only reads TSD, usable in a signal handler
+ // Find a live guest thread by thread name (used by the sampler); returns 0 if not found
+ int thr_find_by_name(const char *name, pthread_t *out) {
+     char nb[32]; int ok = 0;
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) if (!t->exited && !strcmp(thr_name(t, nb, sizeof nb), name)) { *out = t->pt; ok = 1; break; }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return ok;
+ }
+ // State dump (called from crash.c on watchdog / crash; read-only, takes no lock): what each guest thread is waiting on and where its most recent SVC was issued from
+@@ -800,7 +834,7 @@ static void poll_wait_end(int64_t ns, int64_t r) {
+ // N the yields (spin wait passes that yielded among them), with the spin wait passes and the last one's site ("; spin passes K, last at main+0x…")
+ void dm_yield_top(char *out, size_t n) {
+     thr_t *top[2] = {0}; uint64_t d[2] = {0}, b[2] = {0}, s[2] = {0}, r[2] = {0};
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) {
+         uint64_t y = t->nyield - t->nyield_seen, bo = t->nbackoff - t->nbackoff_seen, sp = t->nspin - t->nspin_seen, k = y + sp;
+         t->nyield_seen = t->nyield; t->nbackoff_seen = t->nbackoff; t->nspin_seen = t->nspin;
+@@ -813,14 +847,14 @@ void dm_yield_top(char *out, size_t n) {
+         if (o < n && s[i]) o += snprintf(out + o, n - o, "; spin passes %llu, last at %s+%#llx", (unsigned long long)s[i], top[i]->spin_mod, (unsigned long long)top[i]->spin_site);
+         if (o < n) o += snprintf(out + o, n - o, ")");
+     }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     if (!o && n) snprintf(out, n, "none");
+ }
+ // CPU time of the guest threads since the last call, by Switch priority band (<= 44: the main thread's level and above; 45-59; >= 60) and the three busiest threads with their priority.
+ // For the power line (hle_nvn.c power_line): it shows which threads a priority-to-QoS mapping would move and how much CPU they use. secs = the window length
+ void dm_thread_cpu(char *out, size_t n, double secs) {
+     thr_t *top[3] = {0}; double d[3] = {0}, band[3] = {0};
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t *t = g_all; t; t = t->all) {
+         if (!t->mport || t->exited) continue;
+         thread_basic_info_data_t bi; mach_msg_type_number_t c = THREAD_BASIC_INFO_COUNT;
+@@ -834,7 +868,7 @@ void dm_thread_cpu(char *out, size_t n, double secs) {
+     for (int i = 0; i < 3 && top[i] && o < n; i++)
+         o += (size_t)snprintf(out + o, n - o, "%s%#x '%s' priority %d %.0f ms/s%s", i ? ", " : "", top[i]->handle, thr_name(top[i], nb, sizeof nb), top[i]->prio, d[i], top[i]->host_owned ? " (host-created)" : "");
+     if (!top[0] && o < n) snprintf(out + o, n - o, "none");
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ // Sleep until dl (host monotonic ns) on time: macOS nanosleep / mach_wait_until carry timer slack; measured, 33 ms sleeps take about 36.4 ms, 5 ms take 6.1 ms, 1 ms take 1.26 ms (the same at any QoS).
+ // Metroid Dread's sound thread sleeps "33 ms minus this round's work" (main+0xf95b0), and on the host its period became 36.9 ms; cutscenes render a frame whenever the audio play position that thread updates moves, so they ran at about 27 fps (30 on the Switch).
+@@ -884,21 +918,21 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         //   SMBW's font engine picks its per-core engine slot by the current core number and crashed indexing with -2 (main +0x107dbc0, SequenceBackgroundWorker thread)
+         t->prio = (int)regs[4]; t->core = (int)regs[5] >= 0 ? (int)regs[5] : 0; t->mask = 1ull << t->core;
+         t->born_ns = now_ns(); t->born_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
+-        pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
++        g_lock(); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; g_unlock();
+         pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
+         pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);   // Host resources are reclaimed on exit (the guest waits through the handle, no join)
+         pthread_t pt; if (pthread_create(&pt, &a, thread_main, t)) die("pthread_create");
+         pthread_attr_destroy(&a);
+         // pthread_create writes its output without G; publish that value and the registry link together.
+-        pthread_mutex_lock(&G); t->pt = pt; t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
++        g_lock(); t->pt = pt; t->all = g_all; g_all = t; g_unlock();
+         if (g_flag.thr) LOG("CreateThread h=%#x entry=%#llx arg=%#llx sp=%#llx prio=%d core=%d", t->handle, t->entry, t->arg, t->stack_top, t->prio, t->core);
+         regs[0] = 0; regs[1] = t->handle; return 1;
+     }
+     case 0x09: {  // StartThread(w0)
+-        pthread_mutex_lock(&G);
++        g_lock();
+         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
+-        if (t) { t->started = 1; pthread_cond_signal(&t->cv); note_runnable(t); }
+-        pthread_mutex_unlock(&G);
++        if (t) { t->started = 1; wake_queue(t); note_runnable(t); }
++        g_unlock();
+         regs[0] = t ? 0 : R_BAD_HANDLE; return 1;
+     }
+     case 0x0A: thread_exit(cur()); return 1;
+@@ -906,7 +940,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         int64_t ns = (int64_t)regs[0];
+         // A sleep, and YieldToAnyThread (-2), which takes the thread off its core so that lower-priority threads run there, end its part in a handoff;
+         // the other yields (0, -1) pass the core only to threads of its own priority or higher
+-        if (ns > 0 || ns == -2) { thr_t *me = pthread_getspecific(g_keythr); if (me && me->nhand) { pthread_mutex_lock(&G); hand_leave(me); pthread_mutex_unlock(&G); } }
++        if (ns > 0 || ns == -2) { thr_t *me = pthread_getspecific(g_keythr); if (me && me->nhand) { g_lock(); hand_leave(me); g_unlock(); } }
+         if ((ns > 0 && dm_detclock_enabled()) || ns >= 20000) dm_guest_sleep_ns(ns);
+         // Yield (0 / -1 / -2), and sleeps shorter than 20 µs, which sleep_precise would return from at once: Super Mario Galaxy's Hagi polls with SleepThread(100 ns) (main+0x517c),
+         // which kept a core at 100% (1.4 billion calls in 200 s); as yields they get the back-off below.
+@@ -914,11 +948,11 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         else thr_yield(pthread_getspecific(g_keythr), regs);
+         return 1;
+     }
+-    case 0x0C: { pthread_mutex_lock(&G); thr_t *t = h_get((uint32_t)regs[1], O_THREAD);
+-        regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)t->prio : 0; pthread_mutex_unlock(&G); return 1; }
+-    case 0x0D: { pthread_mutex_lock(&G); thr_t *t = h_get((uint32_t)regs[0], O_THREAD);   // SetThreadPriority; under DM_QOS_MAP the class follows (now on the calling thread, else at the target's next SVC)
++    case 0x0C: { g_lock(); thr_t *t = h_get((uint32_t)regs[1], O_THREAD);
++        regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)t->prio : 0; g_unlock(); return 1; }
++    case 0x0D: { g_lock(); thr_t *t = h_get((uint32_t)regs[0], O_THREAD);   // SetThreadPriority; under DM_QOS_MAP the class follows (now on the calling thread, else at the target's next SVC)
+         if (t) { t->prio = (int)regs[1]; if (g_qos_map) { if (t == cur()) qos_apply(t); else atomic_store(&t->qos_pending, 1); } }
+-        regs[0] = t ? 0 : R_BAD_HANDLE; pthread_mutex_unlock(&G); return 1; }
++        regs[0] = t ? 0 : R_BAD_HANDLE; g_unlock(); return 1; }
+     case 0x0E: { thr_t *t = h_get((uint32_t)regs[2], O_THREAD);
+                  regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? (uint64_t)(uint32_t)t->core : 0; regs[2] = t ? t->mask : 0; return 1; }
+     case 0x0F: {  // SetThreadCoreMask(w0, w1 ideal core, x2 mask): -2 = use the process default (ideal core 0, mask of just that core), -1 = don't care, -3 = leave the ideal core unchanged (as in the Horizon kernel); the host only keeps the bookkeeping
+@@ -933,7 +967,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+                  regs[0] = (uint64_t)(uint32_t)(c >= 0 ? c : t->mask ? __builtin_ctzll(t->mask) : 0); return 1; }
+     case 0x32: {  // SetThreadActivity(w0 thread, w1 0 runnable / 1 paused): see "Pausing threads" above
+         thr_t *me = cur(); int act = (int)regs[1];
+-        pthread_mutex_lock(&G);
++        g_lock();
+         thr_t *t = h_get((uint32_t)regs[0], O_THREAD); int64_t r = 0;
+         if (!t) r = R_BAD_HANDLE;
+         else if (t == me) r = R_BAD_STATE;
+@@ -943,31 +977,31 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+             if (!t->started || t->exited || (st & 1)) t->paused = 1;
+             uint64_t t0 = now_ns(); int warned = 0;
+             while (!t->paused && !t->exited) {
+-                pthread_mutex_unlock(&G); pthread_kill(t->pt, SIGUSR2); pthread_mutex_lock(&G);
++                g_unlock(); pthread_kill(t->pt, SIGUSR2); g_lock();
+                 if (t->paused || t->exited) break;
+                 struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_nsec += 100000; if (dl.tv_nsec >= 1000000000) { dl.tv_sec++; dl.tv_nsec -= 1000000000; }
+-                pthread_cond_timedwait(&t->pcv, &G, &dl);
++                g_cond_wait(&t->pcv, &dl);
+                 if (!warned && now_ns() - t0 > 1000000000ull) { warned = 1; LOG("[RED] thread %#x still not suspended after more than 1 second (stuck in host code?)", t->handle); }
+             }
+         } else { atomic_store(&t->pause_req, 0); atomic_fetch_and(&t->svc_state, ~2); pthread_cond_broadcast(&t->pcv); }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         { static int n; if (n++ < 4) LOG("SetThreadActivity %#x → %s (%s)", (uint32_t)regs[0], act ? "pause" : "resume", r ? "failed" : "ok"); }
+         regs[0] = (uint64_t)r; return 1;
+     }
+     case 0x33: {  // GetThreadContext3(x0 out ThreadContext*, w1 thread): only for stopped threads
+-        pthread_mutex_lock(&G);
++        g_lock();
+         thr_t *t = h_get((uint32_t)regs[1], O_THREAD); int64_t r = 0;
+         if (!t) r = R_BAD_HANDLE;
+         else if (!t->paused) r = R_BAD_STATE;
+         else ctx_fill(t, (hz_ctx_t *)regs[0]);
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = (uint64_t)r; return 1;
+     }
+     case 0x25: { thr_t *t = h_get((uint32_t)regs[1], O_THREAD); regs[0] = t ? 0 : R_BAD_HANDLE; regs[1] = t ? t->id : 0; return 1; }
+ 
+     case 0x1A: {  // ArbitrateLock(w0 owner handle, x1 address, w2 this thread's tag)
+         thr_t *t = cur(); uint64_t addr = regs[1];
+-        pthread_mutex_lock(&G);
++        g_lock();
+         int64_t r = 0;
+         if (ld32(addr) == ((uint32_t)regs[0] | WAITERS_BIT)) { t->waddr = addr; t->wtag = (uint32_t)regs[2];
+             // Under DM_QOS_MAP the owner runs at least at this thread's class until the lock is handed over (the Horizon kernel lends the waiter's priority the same way): a user-interactive
+@@ -976,13 +1010,13 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+             pthread_override_t ov = o && o->pt && !o->exited && t->qos > o->qos ? pthread_override_qos_class_start_np(o->pt, (qos_class_t)t->qos, 0) : NULL;
+             r = block(t, 1, -1);
+             if (ov) pthread_override_qos_class_end_np(ov); }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = (uint64_t)r; return 1;
+     }
+-    case 0x1B: pthread_mutex_lock(&G); lock_handoff(regs[0]); pthread_mutex_unlock(&G); regs[0] = 0; return 1;
++    case 0x1B: g_lock(); lock_handoff(regs[0]); g_unlock(); regs[0] = 0; return 1;
+     case 0x1C: {  // WaitProcessWideKeyAtomic(x0 lock address, x1 condition key, w2 tag, x3 timeout)
+         thr_t *t = cur(); uint64_t addr = regs[0], key = regs[1];
+-        pthread_mutex_lock(&G);
++        g_lock();
+         // The order matters: first set the condition key = 1, then release the mutex. The SDK's InternalConditionVariable::Signal first reads the condition key in user mode, and does not issue svc 0x1D if it is 0;
+         // grabbing the mutex in user mode does not go through G either. It used to do lock_handoff first and set the key after: after the release and before the key was set, another thread could grab the lock in user mode, change the condition, read key 0 and not wake anyone,
+         // and this thread would then link itself in and wait forever (under parallel load the resource table read-write lock main+0x320e5e0 deadlocked: reader count 0, lock free, writer condition key 1, writer still waiting).
+@@ -1002,36 +1036,36 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         t->wkey = key; t->waddr = addr; t->wtag = (uint32_t)regs[2];
+ #endif
+         int64_t r = block(t, 2, poll_wait_begin((int64_t)regs[3]));   // Timeout: the lock is not re-acquired (user mode takes it itself)
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         poll_wait_end((int64_t)regs[3], r);
+         regs[0] = (uint64_t)r; return 1;
+     }
+     case 0x1D: {  // SignalProcessWideKey(x0 condition key, w1 count, <=0 all)
+         uint64_t key = regs[0]; int cnt = (int)regs[1], n = 0;
+-        pthread_mutex_lock(&G);
++        g_lock();
+         for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(2, key)); n++) lock_acquire_for(w, w->waddr, w->wtag);   // In kernel order; once turned into a lock wait or woken it is no longer kind 2
+         int left = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 2 && w->wkey == key) { left = 1; break; }
+         if (!left) st32(key, 0);
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = 0; return 1;
+     }
+ 
+     case 0x34: {  // WaitForAddress(x0 address, w1 type, x2 value, x3 timeout): 0 wait if less than, 1 decrement if less than then wait, 2 wait if equal, 3 wait if the 64-bit value is equal
+         // (Horizon 18; SDK 19's nn::os::WaitForAddress(const long*, long) uses it, which before fell into the 32-bit less-than test)
+         thr_t *t = cur(); uint64_t addr = regs[0]; int type = (int)regs[1]; int32_t val = (int32_t)regs[2];
+-        pthread_mutex_lock(&G);
++        g_lock();
+         int64_t r; uint32_t v = ld32(addr);
+         int ok = type == 3 ? ld64(addr) == regs[2] : type == 2 ? (int32_t)v == val : (int32_t)v < val;
+         if (ok && type == 1) { while (!cas32(addr, &v, v - 1)) if (!((int32_t)v < val)) { ok = 0; break; } }
+         if (!ok) r = R_BAD_STATE;
+         else { t->waddr = addr; r = block(t, 3, poll_wait_begin((int64_t)regs[3])); }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         if (ok) poll_wait_end((int64_t)regs[3], r);
+         regs[0] = (uint64_t)r; return 1;
+     }
+     case 0x35: {  // SignalToAddress(x0 address, w1 type, w2 value, w3 count): 0 wake, 1 increment if equal and wake, 2 if equal modify the value by waiter count and wake
+         uint64_t addr = regs[0]; int type = (int)regs[1]; int32_t val = (int32_t)regs[2]; int cnt = (int)regs[3];
+-        pthread_mutex_lock(&G);
++        g_lock();
+         int nw = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 3 && w->waddr == addr) nw++;
+         int64_t r = 0;
+         if (type != 0) {
+@@ -1047,17 +1081,17 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         }
+         if (!r) { int n = 0;
+             for (thr_t *w; (cnt <= 0 || n < cnt) && (w = pick(3, addr)); n++) wake(w, 0); }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = (uint64_t)r; return 1;
+     }
+ 
+     case 0x45: {  // CreateEvent(→w1 write end, w2 read end)
+         event_t *e = calloc(1, sizeof *e); e->refs = 2;
+-        pthread_mutex_lock(&G); uint32_t hw = h_new(O_EVENT_W, e), hr = h_new(O_EVENT_R, e); pthread_mutex_unlock(&G);
++        g_lock(); uint32_t hw = h_new(O_EVENT_W, e), hr = h_new(O_EVENT_R, e); g_unlock();
+         regs[0] = 0; regs[1] = hw; regs[2] = hr; return 1;
+     }
+     case 0x11: case 0x12: case 0x17: {  // SignalEvent(write end) / ClearEvent(either end) / ResetSignal(read end, error if not signaled)
+-        pthread_mutex_lock(&G);
++        g_lock();
+         // SignalEvent accepts only the write end; ClearEvent accepts both ends; ResetSignal accepts only the read end
+         uint32_t h = (uint32_t)regs[0];
+         event_t *e = num == 0x11 ? h_peek(h, O_EVENT_W) : num == 0x17 ? h_peek(h, O_EVENT_R)
+@@ -1068,13 +1102,13 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+         else if (num == 0x11) { e->signaled = 1; wake_sync_waiters(e); }
+         else if (num == 0x17 && !e->signaled) r = R_BAD_STATE;
+         else e->signaled = 0;
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = (uint64_t)r; return 1;
+     }
+     case 0x18: {  // WaitSynchronization(→w1 index; x1 handle array, w2 count, x3 timeout)
+         thr_t *t = cur(); const uint32_t *hs = (const uint32_t *)regs[1]; int n = (int)regs[2]; int64_t ns = poll_wait_begin((int64_t)regs[3]);
+         int64_t deadline = ns > 0 ? (dm_detclock_enabled() ? (int64_t)guest_ns() : now_mono_ns()) + ns : 0;
+-        pthread_mutex_lock(&G);
++        g_lock();
+         int64_t r; int idx = -1;
+         for (;;) {
+             if (t->cancel) { t->cancel = 0; r = R_CANCELLED; break; }
+@@ -1087,19 +1121,19 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+             t->whs = hs; t->whn = n; int64_t br = block(t, 4, left); t->whs = NULL; t->whn = 0;
+             if (br == R_TIMEOUT) { r = R_TIMEOUT; break; }
+         }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         poll_wait_end((int64_t)regs[3], r);
+         regs[0] = (uint64_t)r; regs[1] = idx >= 0 ? (uint64_t)idx : 0; return 1;
+     }
+     case 0x19: {  // CancelSynchronization(w0 thread)
+-        pthread_mutex_lock(&G);
++        g_lock();
+         thr_t *t = h_get((uint32_t)regs[0], O_THREAD);
+         if (t) { t->cancel = 1; if (t->wkind == 4) wake(t, -1); }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = t ? 0 : R_BAD_HANDLE; return 1;
+     }
+     case 0x16: {  // CloseHandle(w0): an event is freed only when both ends are closed; after a thread handle is closed the slot is recycled, and the object is freed once the thread has also exited
+-        pthread_mutex_lock(&G);
++        g_lock();
+         unsigned i = (uint32_t)regs[0] - 0x1000;
+         if (i > 0 && i < MAX_H && (g_h[i].type == O_EVENT_R || g_h[i].type == O_EVENT_W)) {
+             if (g_h[i].type == O_EVENT_W) se_unbind((uint32_t)regs[0]);
+@@ -1111,7 +1145,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
+             t->closed = 1;
+             if (t->exited) thr_free(t);
+         }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         regs[0] = 0; return 1;
+     }
+     }
+@@ -1138,10 +1172,10 @@ void hle_bind_system_event(void *ev, int autoclear) {      // Must be called on
+     pthread_mutex_unlock(&g_se_lock);
+ }
+ uint32_t hle_dup_readable_handle(uint32_t h) {   // A second read end of the same kernel event, as a service's handle copied to its client: each end closes on its own (refs); 0 if h is no read end
+-    pthread_mutex_lock(&G);
++    g_lock();
+     event_t *e = h_get(h, O_EVENT_R); uint32_t r = 0;
+     if (e) { e->refs++; r = h_new(O_EVENT_R, e); }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return r;
+ }
+ uint64_t hle_system_event_binding(void *ev) {
+@@ -1154,29 +1188,29 @@ uint64_t hle_system_event_binding(void *ev) {
+ int hle_signal_system_event_binding(uint64_t binding) {
+     // Match the lifetime and signal under G, just as CloseHandle removes it under
+     // G: a stale producer cannot signal a new event that reuses either number.
+-    pthread_mutex_lock(&G);
++    g_lock();
+     uint32_t wh = 0;
+     pthread_mutex_lock(&g_se_lock);
+     for (int i = 0; i < g_nse; i++) if (g_se[i].id == binding) { wh = g_se[i].wh; break; }
+     pthread_mutex_unlock(&g_se_lock);
+     event_t *e = wh ? h_get(wh, O_EVENT_W) : NULL;
+     if (e) { e->signaled = 1; wake_sync_waiters(e); }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return e != NULL;
+ }
+ void hle_signal_system_event(void *ev) {   // An unbound one is bound on the spot as manual-clear (only on a guest thread: off one it is skipped)
+     // Lookup and signal under one hold of G: CloseHandle (which unbinds) also runs under G, so the handle cannot be closed and its number reused in between
+     for (int bound = 0; ; bound = 1) {
+-        pthread_mutex_lock(&G);
++        g_lock();
+         pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+         if (wh) {
+             event_t *e = h_get(wh, O_EVENT_W);
+             if (!e) die("SystemEvent write-end handle invalid %#x", wh);
+             e->signaled = 1; wake_sync_waiters(e);
+-            pthread_mutex_unlock(&G);
++            g_unlock();
+             return;
+         }
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         if (bound) die("SystemEvent %p still not found after binding", ev);
+         // A host thread (audio, vsync) signalling an event the game has destroyed: binding needs SDK code, which only a guest thread can run, and the event is gone anyway
+         // (MacNativeGames dab728a: skipped, not fatal)
+@@ -1187,20 +1221,20 @@ void hle_signal_system_event(void *ev) {   // An unbound one is bound on the spo
+ // Signal only a bound one, from any thread; 0 when it is not bound (never bound, or the game destroyed it). For state changes the front end reports (hle_hid.c: a controller
+ // connected or removed), where binding on the spot is impossible off a guest thread and a destroyed event must not be bound again
+ int hle_signal_bound_system_event(void *ev) {
+-    pthread_mutex_lock(&G);
++    g_lock();
+     pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+     event_t *e = wh ? h_get(wh, O_EVENT_W) : NULL;
+     if (e) { e->signaled = 1; wake_sync_waiters(e); }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     return e != NULL;
+ }
+ void hle_clear_system_event(void *ev) {   // Clear a bound service-layer SystemEvent (any thread), as the service does when its condition ends; an unbound one has nothing to clear
+-    pthread_mutex_lock(&G);
++    g_lock();
+     pthread_mutex_lock(&g_se_lock); uint32_t wh = se_find(ev); pthread_mutex_unlock(&g_se_lock);
+     if (wh) {
+         event_t *e = h_get(wh, O_EVENT_W);
+         if (!e) die("SystemEvent write-end handle invalid %#x", wh);
+         e->signaled = 0;
+     }
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+diff --git a/dm/host/tests/t_notify_sched.c b/dm/host/tests/t_notify_sched.c
+index 6e3463e..1524964 100644
+--- a/dm/host/tests/t_notify_sched.c
++++ b/dm/host/tests/t_notify_sched.c
+@@ -28,10 +28,10 @@ static void notify(uint64_t unused) {
+     (void)unused;
+     // Exercise the real gate's deferred QoS update after a priority change before StartThread.
+     uint64_t regs[32] = {0}; thr_svc_enter(regs, 0); thr_svc_leave();
+-    pthread_mutex_lock(&G);
++    g_lock();
+     assert(cur()->host_work == &dm_host_work && cur()->mport == pthread_mach_thread_np(pthread_self()));
+     assert(!atomic_load(&cur()->qos_pending));
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     message=h_oe_PopMsg();
+     atomic_store(&resumed, 1);
+     while (!atomic_load(&finish)) sched_yield();
+@@ -49,10 +49,10 @@ static void until_waiting(int count) {
+     // observed_wait publishes while holding the queue mutex: acquiring it
+     // here guarantees the notifier has entered pthread_cond_wait.
+     pthread_mutex_lock(&g_mq_lock); pthread_mutex_unlock(&g_mq_lock);
+-    pthread_mutex_lock(&G);
++    g_lock();
+     assert(!thr_runnable(notifier));
+     assert(notifier->nhand == 0);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+ }
+ int main(int argc, char **argv) {
+     (void)argv;
+@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
+     uint64_t r[32] = {0, (uint64_t)notify, 0, 0, 28, 0};
+     assert(svc_thread(0x08, r) && r[0] == 0);
+     uint32_t handle = (uint32_t)r[1];
+-    pthread_mutex_lock(&G); notifier = h_get(handle, O_THREAD); pthread_mutex_unlock(&G);
++    g_lock(); notifier = h_get(handle, O_THREAD); g_unlock();
+     r[0] = handle; r[1] = 26;
+     assert(svc_thread(0x0D, r) && r[0] == 0);
+     r[1] = handle;
+@@ -86,10 +86,10 @@ int main(int argc, char **argv) {
+     dm_yield_to_core_peers(1);
+     dm_focus_set(2);
+     while (!atomic_load(&resumed)) sched_yield();
+-    pthread_mutex_lock(&G);
++    g_lock();
+     assert(notifier->native_wait == 0 && thr_runnable(notifier));
+     assert(notifier->nhand == 0);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     atomic_store(&finish, 1);
+     r[1] = (uint64_t)&handle; r[2] = 1; r[3] = (uint64_t)-1;
+     assert(svc_thread(0x18, r) && r[0] == 0);
+diff --git a/dm/host/tests/t_pollwait.c b/dm/host/tests/t_pollwait.c
+index 6ce2fd6..dd7d7a9 100644
+--- a/dm/host/tests/t_pollwait.c
++++ b/dm/host/tests/t_pollwait.c
+@@ -68,10 +68,10 @@ static void poll_run(int64_t wait_ns, int sleep_too, uint32_t event) {
+ }
+ static void *signaller(void *unused) {
+     (void)unused;
+-    pthread_mutex_lock(&G);
+-    while (!waiter_ready) pthread_cond_wait(&ready_cv, &G);
++    g_lock();
++    while (!waiter_ready) g_cond_wait(&ready_cv, NULL);
+     assert(g_wait && g_wait->wkind == 2 && g_wait->wkey == (uint64_t)&condition_key);
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     uint64_t r[32] = {(uint64_t)&condition_key, 1}; svc_thread(0x1D, r);
+     return NULL;
+ }
+diff --git a/dm/host/tests/t_preempt.c b/dm/host/tests/t_preempt.c
+index 0e86c2c..00d5544 100644
+--- a/dm/host/tests/t_preempt.c
++++ b/dm/host/tests/t_preempt.c
+@@ -39,12 +39,12 @@ static void condition_order(void) {
+         thr_t *t = &fifo_workers[i]; memset(t, 0, sizeof *t);
+         pthread_cond_init(&t->cv, NULL); pthread_cond_init(&t->pcv, NULL);
+         t->started = 1; t->prio = i == 2 ? 45 : 46; t->core = 0; t->mask = 7;
+-        pthread_mutex_lock(&G);
++        g_lock();
+         t->handle = h_new(O_THREAD, t); t->all = g_all; g_all = t;
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         assert(!pthread_create(&threads[i], NULL, fifo_wait, t));
+         for (;;) {
+-            pthread_mutex_lock(&G); int waiting = t->wkind == 2; pthread_mutex_unlock(&G);
++            g_lock(); int waiting = t->wkind == 2; g_unlock();
+             if (waiting) break;
+             usleep(100);
+         }
+@@ -53,19 +53,19 @@ static void condition_order(void) {
+     for (int i = 0; i < 3; i++) {
+         atomic_store(&mutex_word, main_handle);
+         uint64_t r[32] = {(uint64_t)&condition_key, 1}; svc_thread(0x1D, r);
+-        pthread_mutex_lock(&G);
++        g_lock();
+         assert(fifo_workers[expected[i]].wkind == 1);
+         assert(atomic_load(&mutex_word) == (main_handle | WAITERS_BIT));
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         r[0] = (uint64_t)&mutex_word; svc_thread(0x1B, r);
+         while (atomic_load(&fifo_done) != i + 1) usleep(100);
+     }
+     assert(atomic_load(&condition_key) == 0);
+     for (int i = 2; i >= 0; i--) {
+         thr_t *t = &fifo_workers[i]; pthread_join(threads[i], NULL);
+-        pthread_mutex_lock(&G); assert(g_all == t); g_all = t->all;
++        g_lock(); assert(g_all == t); g_all = t->all;
+         g_h[t->handle - 0x1000].type = O_FREE; g_h[t->handle - 0x1000].obj = NULL;
+-        pthread_mutex_unlock(&G);
++        g_unlock();
+         pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv);
+     }
+     puts("PASS: condition waiters selected by priority, then FIFO; mutex reacquired before return");
+@@ -76,10 +76,10 @@ static void *work(void *arg) {
+     pthread_setspecific(g_keythr, &worker);
+     worker.mport = pthread_mach_thread_np(pthread_self());
+     if (wait_kind == 0) {
+-        pthread_mutex_lock(&G);
++        g_lock();
+         worker_ready = 1;
+-        while (!worker.started) pthread_cond_wait(&worker.cv, &G);
+-        pthread_mutex_unlock(&G);
++        while (!worker.started) g_cond_wait(&worker.cv, NULL);
++        g_unlock();
+     }
+     uint32_t handle = event_read; uint64_t r[32] = {0};
+     if (wait_kind == 4) {
+@@ -122,16 +122,16 @@ static int delayed_wake(unsigned delay, int kind, int exclusion) {
+     if (exclusion == 6) { worker_host_work = 1; worker.host_work = &worker_host_work; }   // host GPU work
+     thr_t *self = pthread_getspecific(g_keythr); uint64_t self_mask = self->mask;
+     if (exclusion == 7) self->mask = 5;   // the signaller can run on another guest core (Batman: Arkham Knight's job workers, mask 0x5)
+-    pthread_mutex_lock(&G);
++    g_lock();
+     worker.handle = h_new(O_THREAD, &worker); worker.all = g_all; g_all = &worker;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     atomic_store(&payload, 0);
+     atomic_store(&mutex_word, main_handle | WAITERS_BIT); atomic_store(&condition_key, 0);
+     wait_kind = kind;
+     worker_ready = 0;
+     pthread_t w, d; assert(!pthread_create(&w, NULL, work, NULL));
+     for (;;) {
+-        pthread_mutex_lock(&G); int waiting = kind == 0 ? worker_ready : worker.wkind == kind; pthread_mutex_unlock(&G);
++        g_lock(); int waiting = kind == 0 ? worker_ready : worker.wkind == kind; g_unlock();
+         if (waiting) break;
+         usleep(100);
+     }
+@@ -143,11 +143,11 @@ static int delayed_wake(unsigned delay, int kind, int exclusion) {
+     else { r[0] = (uint64_t)&mutex_word; svc_thread(0x1B, r); }
+     assert(r[0] == 0);
+     self->mask = self_mask;
+-    pthread_mutex_lock(&G); int ordered = atomic_load(&payload) == 2 && worker.exited; pthread_mutex_unlock(&G);
++    g_lock(); int ordered = atomic_load(&payload) == 2 && worker.exited; g_unlock();
+     pthread_join(d, NULL); pthread_join(w, NULL);
+-    pthread_mutex_lock(&G); g_all = worker.all;
++    g_lock(); g_all = worker.all;
+     unsigned slot = worker.handle - 0x1000; g_h[slot].type = O_FREE; g_h[slot].obj = NULL;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     pthread_cond_destroy(&worker.cv); pthread_cond_destroy(&worker.pcv);
+     r[0] = event_read; svc_thread(0x16, r);
+     r[0] = event_write; svc_thread(0x16, r);
+@@ -165,14 +165,14 @@ static thr_t *scope_new(thr_t *t, int prio) {
+     memset(t, 0, sizeof *t);
+     pthread_cond_init(&t->cv, NULL); pthread_cond_init(&t->pcv, NULL);
+     t->started = 1; t->prio = prio; t->core = 0; t->mask = 1;
+-    pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->all = g_all; g_all = t; pthread_mutex_unlock(&G);
++    g_lock(); t->handle = h_new(O_THREAD, t); t->all = g_all; g_all = t; g_unlock();
+     return t;
+ }
+ static void scope_free(thr_t *t) {
+-    pthread_mutex_lock(&G);
++    g_lock();
+     for (thr_t **p = &g_all; *p; p = &(*p)->all) if (*p == t) { *p = t->all; break; }
+     g_h[t->handle - 0x1000].type = O_FREE; g_h[t->handle - 0x1000].obj = NULL;
+-    pthread_mutex_unlock(&G);
++    g_unlock();
+     pthread_cond_destroy(&t->cv); pthread_cond_destroy(&t->pcv);
+ }
+ static void scope_wait(int ev) { uint32_t h = scope_ev[ev][1]; uint64_t r[32] = {0, (uint64_t)&h, 1, (uint64_t)-1}; svc_thread(0x18, r); assert(r[0] == 0); }
+@@ -204,7 +204,7 @@ static void *scope_host_lock(void *arg) {   // waits on event 1, then waits for
+     thread_exit(t); return NULL;
+ }
+ static void scope_until_waiting(thr_t *t) {
+-    for (;;) { pthread_mutex_lock(&G); int w = t->wkind == 4; pthread_mutex_unlock(&G); if (w) break; usleep(100); }
++    for (;;) { g_lock(); int w = t->wkind == 4; g_unlock(); if (w) break; usleep(100); }
+ }
+ // kind 0: a busy unrelated peer and one woken worker; 1: a dispatcher that wakes the worker; 2: a woken thread that yields to any thread;
+ // 3: a woken thread that waits for a host lock the signaller holds (it never returned before that wait counted as blocked)
+@@ -218,7 +218,7 @@ static int handoff_scope(int kind) {
+     if (d) { assert(!pthread_create(&pd, NULL, scope_dispatcher, d)); scope_until_waiting(d); }
+     if (kind == 3) pthread_mutex_lock(&scope_mu);
+     scope_signal(d ? 0 : 1);
+-    pthread_mutex_lock(&G); int payload = atomic_load(&scope_payload), done = w->exited; pthread_mutex_unlock(&G);
++    g_lock(); int payload = atomic_load(&scope_payload), done = w->exited; g_unlock();
+     if (kind == 3) pthread_mutex_unlock(&scope_mu);
+     atomic_store(&scope_release, 1);
+     pthread_join(pw, NULL); if (d) pthread_join(pd, NULL);
+diff --git a/dm/host/tests/t_system_event.c b/dm/host/tests/t_system_event.c
+index 158605c..2421176 100644
+--- a/dm/host/tests/t_system_event.c
++++ b/dm/host/tests/t_system_event.c
+@@ -24,7 +24,7 @@ static int test_sleep(const struct timespec *ts, struct timespec *left) {
+     // Bound an old worker that incorrectly follows a replacement event: inspect
+     // its first tick, then destroy the replacement so even that worker can exit.
+     if (sleeps++ && observe && observe->wh) {
+-        pthread_mutex_lock(&G); observed_signal |= ((event_t *)h_get(observe->wh, O_EVENT_W))->signaled; pthread_mutex_unlock(&G);
++        g_lock(); observed_signal |= ((event_t *)h_get(observe->wh, O_EVENT_W))->signaled; g_unlock();
+         destroy_event(observe);
+     }
+     assert(sleeps < 4);
+@@ -77,7 +77,7 @@ static void destroy_event(test_event *ev) {
+     ev->wh = ev->rh = 0;
+ }
+ static int signalled(test_event *ev) {
+-    pthread_mutex_lock(&G); int signalled = ((event_t *)h_get(ev->wh, O_EVENT_W))->signaled; pthread_mutex_unlock(&G);
++    g_lock(); int signalled = ((event_t *)h_get(ev->wh, O_EVENT_W))->signaled; g_unlock();
+     return signalled;
+ }
+ static void run_job(int i) {
+@@ -128,11 +128,11 @@ static void copied_read_end(void) {
+     uint32_t copy = hle_dup_readable_handle(ev.rh);
+     assert(copy && copy != ev.rh && copy != ev.wh && !hle_dup_readable_handle(ev.wh));   // only a read end is copied
+     assert(hle_signal_system_event_binding(hle_system_event_binding(&ev)));
+-    pthread_mutex_lock(&G); event_t *e = h_get(copy, O_EVENT_R); assert(e && e->signaled && e == h_get(ev.rh, O_EVENT_R) && e->refs == 3); pthread_mutex_unlock(&G);
++    g_lock(); event_t *e = h_get(copy, O_EVENT_R); assert(e && e->signaled && e == h_get(ev.rh, O_EVENT_R) && e->refs == 3); g_unlock();
+     destroy_event(&ev); assert(g_nse == 0);
+-    pthread_mutex_lock(&G); assert(h_peek(copy, O_EVENT_R) == e && e->refs == 1); pthread_mutex_unlock(&G);
++    g_lock(); assert(h_peek(copy, O_EVENT_R) == e && e->refs == 1); g_unlock();
+     uint64_t r[32] = {copy}; assert(svc_thread(0x16, r) && !r[0]);
+-    pthread_mutex_lock(&G); assert(!h_peek(copy, O_EVENT_R)); pthread_mutex_unlock(&G);
++    g_lock(); assert(!h_peek(copy, O_EVENT_R)); g_unlock();
+ }
+ int main(void) {
+     setvbuf(stdout, NULL, _IONBF, 0);
 diff --git a/dm/host/tests/t_touchpad_geometry.c b/dm/host/tests/t_touchpad_geometry.c
+index 2aea56f..d9dc3b5 100644
 --- a/dm/host/tests/t_touchpad_geometry.c
 +++ b/dm/host/tests/t_touchpad_geometry.c
-@@ -270,7 +270,7 @@
+@@ -270,7 +270,7 @@ static void test_custom_layout(void) {
  static void test_portrait_layout(void) {
      dm_botw_touch_layout layout=dm_botw_layout_defaults_for(1), landscape=dm_botw_layout_defaults();
      const float sizes[][2]={{320,568},{390,844},{430,932},{768,1024}};
@@ -159,7 +1765,7 @@ diff --git a/dm/host/tests/t_touchpad_geometry.c b/dm/host/tests/t_touchpad_geom
      for (unsigned s=0;s<sizeof sizes/sizeof *sizes;s++) {
          float w=sizes[s][0], h=sizes[s][1];
          dm_touchpad_rect canvas=dm_botw_layout_canvas(w,h), r[16]={{0}};
-@@ -278,21 +278,22 @@
+@@ -278,21 +278,22 @@ static void test_portrait_layout(void) {
              int b=controls[i]; r[b]=dm_botw_layout_control(&layout,b,w,h,0,59,0,34,canvas);
              assert(r[b].x>=0 && r[b].y>=59 && r[b].x+r[b].width<=w && r[b].y+r[b].height<=h-34);
          }
@@ -188,7 +1794,7 @@ diff --git a/dm/host/tests/t_touchpad_geometry.c b/dm/host/tests/t_touchpad_geom
      }
      // Orientation permission does not stop a system-resized narrow window
      // from selecting the compact control bank.
-@@ -303,14 +304,14 @@
+@@ -303,14 +304,14 @@ static void test_portrait_layout(void) {
          {620,1000,10,10,0},{620,1000,10,11,1},{600,599,20,20,0},{590,590,0,0,0}};
      for (unsigned i=0;i<sizeof modes/sizeof *modes;i++)
          assert(dm_botw_compact_mode(modes[i][0],modes[i][1],modes[i][2],modes[i][3])==(int)modes[i][4]);
@@ -206,6 +1812,7 @@ diff --git a/dm/host/tests/t_touchpad_geometry.c b/dm/host/tests/t_touchpad_geom
  
  static void test_fold_regions(void) {
 diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
+index 80d73fa..6decca8 100644
 --- a/dm/ios/Sources/DmGamepad.m
 +++ b/dm/ios/Sources/DmGamepad.m
 @@ -17,6 +17,7 @@
@@ -216,7 +1823,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
  #include <pthread.h>
  #include <math.h>
  #include <stdatomic.h>
-@@ -233,6 +234,8 @@
+@@ -233,6 +234,8 @@ int dm_opmode(void);   // hle_oe.c: 0 = handheld
  
  @interface DmGamepad : UIView <UIGestureRecognizerDelegate>
  - (void)checkLookGeometry;
@@ -225,11 +1832,10 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
  - (void)cancelSurfaceInput;
  - (void)publishTouchHudForController:(BOOL)connected;
  - (void)refreshTouchHudMode;
-@@ -259,6 +262,18 @@
- - (void)revealBotwMenuPad:(UITapGestureRecognizer *)recognizer;
+@@ -260,6 +263,18 @@ int dm_opmode(void);   // hle_oe.c: 0 = handheld
  - (void)showGameSettings:(UIButton *)sender;
  - (void)settingsDidClose;
-+@end
+ @end
 +// The display link must not keep a removed gamepad alive. It runs only while
 +// a look owner exists, so a missing UIKit release cannot leave stick input held.
 +@interface DmLookDisplayTarget : NSObject
@@ -241,10 +1847,11 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
 +    DmGamepad *view = self.view;
 +    if (view) [view pollLookTouches]; else [link invalidate];
 +}
- @end
++@end
  static __weak DmGamepad *g_view;
  void dm_gamepad_settings_done(void) { [g_view settingsDidClose]; }
-@@ -322,6 +337,7 @@
+ void front_botw_touch_hud_mode_changed(void) { dispatch_async(dispatch_get_main_queue(), ^{ [g_view refreshTouchHudMode]; }); }
+@@ -322,6 +337,7 @@ static void pads_start(void);   // Physical controllers, below
      UITouch *_game[16];                            // touches on the game's touch screen by finger slot
      UITouch *_lookTouch; CGPoint _lookLast, _lookDown, _botwLookTapPoint; CGFloat _lookScale; CFTimeInterval _lookDownTime, _botwLookTapTime; BOOL _lookDragged, _botwLookTapPending;
      CGSize _lookBoundsSize; UIEdgeInsets _lookInsets; UIInterfaceOrientation _lookOrientation; BOOL _lookGeometryKnown;
@@ -252,7 +1859,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
  }
  
  static UIColor *k_idle, *k_on, *k_line, *k_ringFill, *k_text, *k_textOn;
-@@ -976,6 +992,15 @@
+@@ -976,6 +992,15 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
              if (dist(p,[self facePos:b]) <= [self faceRadiusForButton:b]*1.25) bits |= 1ull << b;
          return bits;
      }
@@ -268,7 +1875,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      CGPoint c = self.faceCenter;
      if ([self botwTouchControlsActive]) return dm_botw_layout_face_buttons(&_touchLayout,p.x,p.y,c.x,c.y,self.u);
      return dm_touchpad_face_buttons((float)p.x, (float)p.y, (float)c.x, (float)c.y,
-@@ -1056,8 +1081,36 @@
+@@ -1056,8 +1081,36 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
      _stickShown = stick;
  }
  // ---- Relative camera look ----
@@ -305,7 +1912,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      if (owner) dm_look_input(DM_LOOK_CANCEL, 0, 0);
      _botwLookTapPending = NO;
      _lookTouch = nil; _lookScale = 0;
-@@ -1087,15 +1140,18 @@
+@@ -1087,15 +1140,18 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
  }
  - (void)beginLook:(UITouch *)t at:(CGPoint)p {
      [self checkLookGeometry];
@@ -326,7 +1933,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
  }
  - (void)moveLook:(UITouch *)t to:(CGPoint)p {
      [self checkLookGeometry];
-@@ -1120,6 +1176,7 @@
+@@ -1120,6 +1176,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
      if (t == _lookTouch) {
          BOOL tap = dm_touchpad_look_tap((float)(t.timestamp - _lookDownTime), _lookDragged);
          dm_look_input(DM_LOOK_END, 0, 0); _lookTouch = nil; _lookScale = 0;
@@ -334,7 +1941,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
          if (tap && [self botwTouchControlsActive]) {
              CGFloat u = self.u;
              if (_botwLookTapPending && dm_touchpad_look_double_tap((double)_botwLookTapTime, (double)t.timestamp,
-@@ -1153,6 +1210,7 @@
+@@ -1153,6 +1210,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
  - (void)touchesBegan:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
      motion_first_input();
      [self refreshBotwTouchMenuMode];
@@ -342,7 +1949,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      if (_menuPadChord.count) { [_menuPadChord unionSet:ts]; return; }
      if ([self manualPadGestureAllowed]) {
          NSMutableSet<UITouch *> *active = [NSMutableSet new];
-@@ -1167,7 +1225,11 @@
+@@ -1167,7 +1225,11 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
      }
      if (ts.count > 1) _botwLookTapPending = NO;
      BOOL game = NO;
@@ -355,7 +1962,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
          BOOL nativeMenuArea=botwSeated() ? [t locationInView:self].y<CGRectGetMinY([self botwControlArea]) : !_botwCameraPadVisible;
          if (_botwMenuMode && !_manualMenuPad && nativeMenuArea) {
              if ([self botwMenuDpadActive]) {
-@@ -1253,7 +1315,12 @@
+@@ -1253,7 +1315,12 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
          BOOL scopePrompt = [self botwScopePromptOwnsPoint:p];
          // BOTW's face buttons own their individual hit areas, never the gaps.
          if ([self botwTouchControlsActive]) {
@@ -368,7 +1975,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
                  CGPoint center = [self facePos:b];
                  CGFloat radius = [self faceRadiusForButton:b];
                  CGFloat faceHit = dist(p, center) / (radius * 1.25);
-@@ -1327,6 +1394,7 @@
+@@ -1327,6 +1394,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
  }
  - (void)touchesMoved:(NSSet<UITouch *> *)ts withEvent:(UIEvent *)e {
      [self refreshBotwTouchMenuMode];
@@ -376,7 +1983,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      if (_menuPadChord.count) return;
      BOOL game = NO;
      for (UITouch *t in ts) {
-@@ -1379,6 +1447,7 @@
+@@ -1379,6 +1447,7 @@ shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherG
  }
  - (void)endTouches:(NSSet<UITouch *> *)ts tapped:(BOOL)ended {
      [self refreshBotwTouchMenuMode];
@@ -384,7 +1991,7 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      if (_menuPadChord.count) { [_menuPadChord minusSet:ts]; return; }
      BOOL swap = NO, game = NO;
      for (UITouch *t in ts) {
-@@ -1566,6 +1635,7 @@
+@@ -1566,6 +1635,7 @@ static void layerDisplayScale(CALayer *layer, CGFloat scale) {
  }
  - (void)layoutSubviews {
      [super layoutSubviews];
@@ -393,9 +2000,10 @@ diff --git a/dm/ios/Sources/DmGamepad.m b/dm/ios/Sources/DmGamepad.m
      [self checkLookGeometry];
      [self syncBotwTouchProfile];
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
+index b8bb6ea..6aa697b 100644
 --- a/dm/ios/Sources/Launcher.swift
 +++ b/dm/ios/Sources/Launcher.swift
-@@ -205,7 +205,28 @@
+@@ -205,7 +205,28 @@ private struct LauncherView: View {
          DispatchQueue.global(qos: .userInitiated).async {
              var error: NSError?
              let ok: Bool
@@ -426,9 +2034,10 @@ diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
                  let required = dm_graphics_requirements(Bundle.main.resourceURL!) ?? [:]
                  var lastProgress = Date.distantPast
 diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
+index 92aec85..73104da 100644
 --- a/dm/ios/tests/ios_look_harness.m
 +++ b/dm/ios/tests/ios_look_harness.m
-@@ -88,6 +88,7 @@
+@@ -88,6 +88,7 @@ void dm_botw_touch_hud_publish(int active, float center_x, float center_y, float
  - (void)dm_testBotwTouchActionChanged;
  - (void)dm_testPulseBotwL3;
  - (void)reset;
@@ -436,7 +2045,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
  - (void)padsChanged:(NSNotification *)note;
  - (void)deviceOrientationChanged;
  - (CGPoint)facePos:(int)button;
-@@ -100,12 +101,14 @@
+@@ -100,12 +101,14 @@ void dm_botw_touch_hud_publish(int active, float center_x, float center_y, float
  @interface FakeTouch : UITouch
  @property(nonatomic) CGPoint point;
  @property(nonatomic) NSTimeInterval timeValue;
@@ -451,7 +2060,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
  @end
  
  @interface FakeTouchEvent : UIEvent
-@@ -294,16 +297,17 @@
+@@ -294,16 +297,17 @@ void dm_device_motion_set(const dm_motion *motion) {
  } while (0)
  
  static FakeTouch *touch(CGFloat x, CGFloat y) { return [[FakeTouch alloc] initAt:CGPointMake(x, y)]; }
@@ -473,7 +2082,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
  static void reset_look(void) {
      if (g_look_held) { fprintf(stderr, "FAIL: test left look session held\n"); ++g_failures; g_look_held = NO; }
      g_look_count = 0; g_queued_dx = g_queued_dy = 0;
-@@ -334,6 +338,10 @@
+@@ -334,6 +338,10 @@ static void sum_moves(float *dx, float *dy) {
  
  static void test_dpad_art_visibility(DmGamepad *view) {
      g_botw_touchhud_available = NO;
@@ -484,7 +2093,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      [view setFull:NO];
      [view layoutIfNeeded];
      CHECK([view dm_testDpadArtworkHidden], "2D layout keeps the 3D D-pad artwork hidden when BOTW relocation is unavailable");
-@@ -839,7 +847,7 @@
+@@ -839,7 +847,7 @@ static void test_botw_virtual_buttons(DmGamepad *view) {
      g_botw_touch_actions_available=NO; g_botw_cancel_complete=0; g_botw_cancel_requested=0;
  
      g_look_enabled = YES; reset_look(); g_input_sets = 0; g_input_history[0] = g_input_history[1] = 0;
@@ -493,7 +2102,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      CHECK([view dm_testBtnAt:camera] < 0, "BOTW camera area has no visible or active R3 button hit region");
      FakeTouch *cameraTap = touch(camera.x,camera.y); beganAt(view,cameraTap,1.0); endedAt(view,cameraTap,camera.x,camera.y,1.08);
      BOOL r3Pressed = NO, r3Released = NO;
-@@ -867,9 +875,29 @@
+@@ -867,9 +875,29 @@ static void test_botw_virtual_buttons(DmGamepad *view) {
            "cancelled gesture clears pending R3 tap and does not leave look active");
  
      reset_look(); g_input_sets = 0;
@@ -525,7 +2134,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      BOOL mapSequenceR3 = NO; for (int i=0; i<g_input_sets; i++) mapSequenceR3 |= (g_input_history[i] & DM_BTN_RS) != 0;
      CHECK(!mapSequenceR3, "map tap has priority and invalidates the pending camera double tap");
  
-@@ -1111,7 +1139,7 @@
+@@ -1111,7 +1139,7 @@ static void test_botw_stick_feedback(DmGamepad *view) {
            "release restores the idle graph without an extra haptic");
  
      g_look_enabled=YES; reset_look(); feedback.count=0;
@@ -534,7 +2143,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      FakeTouch *drag=touch(camera.x,camera.y); beganAt(view,drag,5.0);
      moved(view,drag,camera.x+40,camera.y); endedAt(view,drag,camera.x+40,camera.y,5.1);
      CHECK(feedback.count==0,"BOTW camera dragging produces no touch haptic");
-@@ -1232,14 +1260,24 @@
+@@ -1232,14 +1260,24 @@ static void test_botw_inventory_pointer(DmGamepad *view) {
      for (unsigned i=0;i<sizeof nativeFooter/sizeof nativeFooter[0];i++) {
          CGPoint p = CGPointMake(picture[0]+nativeFooter[i].x*picture[2],
                                  picture[1]+nativeFooter[i].y*picture[3]);
@@ -562,7 +2171,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      }
      menuBeforeControl = g_menu_pointer_count;
      primary = touch(422,195); began(view,primary); ended(view,primary,422,195);
-@@ -1334,9 +1372,14 @@
+@@ -1334,9 +1372,14 @@ static void test_botw_inventory_pointer(DmGamepad *view) {
      secondary = touch(CGRectGetMidX(resizedBounds), CGRectGetMidY(resizedBounds)); began(view,secondary);
      CHECK(g_menu_pointer_count == 2, "a replacement pointer waits until the resized gesture owner lifts");
      ended(view,primary,CGRectGetMidX(oldBounds),CGRectGetMidY(oldBounds));
@@ -578,7 +2187,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      ended(view,secondary,CGRectGetMidX(resizedBounds),CGRectGetMidY(resizedBounds));
      view.bounds = oldBounds; [view layoutIfNeeded];
  
-@@ -1608,20 +1651,93 @@
+@@ -1608,22 +1651,95 @@ static void test_priority_and_multitouch(DmGamepad *view) {
      reset_look();
      int prior_begins = g_begin_count;
      FakeTouch *first = touch(600, 150), *second = touch(700, 180);
@@ -616,8 +2225,8 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
 -    CHECK(g_look_count == held_look_count + 3 && g_look_events[g_look_count - 1].phase == DM_LOOK_BEGIN, "a fresh finger can begin look after the old gesture ends");
 +    CHECK(g_look_count == replacement_count + 1 && g_look_events[g_look_count - 1].phase == DM_LOOK_BEGIN, "a fresh finger can begin look after the old gesture ends");
      ended(view, next, 650, 180);
-+}
-+
+ }
+ 
 +static void test_look_owner_recovery(DmGamepad *view) {
 +    g_look_enabled = YES; [view setFull:YES]; [view reset];
 +    reset_look();
@@ -678,10 +2287,12 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
 +    CHECK(!g_look_held && g_rx == 0 && g_ry == 0,
 +          "native layout refresh clears a missed camera cancel");
 +    [view reset];
- }
- 
++}
++
  static void test_cancel_and_modes(DmGamepad *view) {
-@@ -1998,15 +2114,16 @@
+     reset_look(); g_look_enabled = YES; [view setFull:YES];
+     FakeTouch *t = touch(600, 150); began(view, t); moved(view, t, 620, 170);
+@@ -1998,15 +2114,16 @@ static void test_botw_portrait(DmGamepad *original) {
      PortraitInsetGamepad *view=[[PortraitInsetGamepad alloc] initWithFrame:CGRectMake(0,0,390,844)];
      [original.superview addSubview:view];
      [view dm_testSetTouchHudModeFull:YES tap:NO connected:NO]; [view setNeedsLayout]; [view layoutIfNeeded];
@@ -703,7 +2314,7 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      save_pad_preview(view,@"botw-portrait.png");
      for (int button=0;button<4;button++) {
          CGPoint p=[view facePos:button]; FakeTouch *t=touch(p.x,p.y); began(view,t);
-@@ -2113,6 +2230,7 @@
+@@ -2113,6 +2230,7 @@ static void run_tests(DmGamepad *view) {
      test_botw_face_gaps(view);
      test_botw_left_stick_gaps(view);
      test_priority_and_multitouch(view);
@@ -712,9 +2323,10 @@ diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
      reset_look(); g_look_enabled = YES;
      [view setFull:YES];
 diff --git a/dm/ios/tools/build_ipa.sh b/dm/ios/tools/build_ipa.sh
+index 052686b..ad833f1 100644
 --- a/dm/ios/tools/build_ipa.sh
 +++ b/dm/ios/tools/build_ipa.sh
-@@ -82,6 +82,10 @@
+@@ -82,6 +82,10 @@ else [ -n "$V" ] && ls "$MSL_IOS/b-$V" 2> /dev/null | grep -q '_b.metallib$' ||
  t "app: $DM_DISPLAY_NAME $DM_APP_VERSION ($DM_BUNDLE_ID), language $DM_LANG$([ $DM_SHOW_FPS = YES ] && echo ', frame-rate counter on')"
  t "generate Gen/ (host sources, embedded modules, tables)"
  rm -rf Gen && mkdir -p Gen/dm Gen/Localizations || die "mkdir Gen"
@@ -726,9 +2338,10 @@ diff --git a/dm/ios/tools/build_ipa.sh b/dm/ios/tools/build_ipa.sh
    cp -R "$IOS_SOURCE/Sources/"*.lproj Gen/Localizations/ || die "copy BOTW launcher localizations"
  fi
 diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
+index 32c0138..599d27f 100644
 --- a/scripts/build_ipa_from_nsp.py
 +++ b/scripts/build_ipa_from_nsp.py
-@@ -955,10 +955,11 @@
+@@ -955,10 +955,11 @@ def files_under(d):   # (relative path, stat) of every file under d, sorted; []
      return sorted(out, key=lambda x: x[0])
  
  
@@ -742,7 +2355,7 @@ diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
      h = hashlib.sha256()
      for it in items:
          kind, v = it if isinstance(it, tuple) and len(it) == 2 and it[0] in ('files', 'tree', 'stat', 'cmd') else ('repr', it)
-@@ -971,7 +972,15 @@
+@@ -971,7 +972,15 @@ def fingerprint(*items, env=None):
          elif kind in ('tree', 'stat'):
              for rel, st in files_under(v): h.update(f'{rel}\0{st.st_size}\0{st.st_mtime_ns if kind == "stat" else ""}\n'.encode())
          elif kind == 'cmd':
@@ -759,7 +2372,7 @@ diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
              except (OSError, subprocess.TimeoutExpired): h.update(b'missing')
          else: h.update(repr(v).encode())
      return h.hexdigest()
-@@ -2075,11 +2084,25 @@
+@@ -2075,11 +2084,25 @@ def build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False):
      if not pso_pairs.is_file(): pso_pairs = sh / 'pso_pairs.tsv'   # the split's copy is a shader input too (vs_pad)
      if pkg_key:
          PROG.set(step='checking the inputs')
@@ -788,12 +2401,10 @@ diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
              prune_stale_chains(sh, chain)
              PROG.end(f'{note}, reused (inputs unchanged)'); return out
      else: key = None
-@@ -2563,6 +2586,23 @@
-     if provisional:
-         say(f'[RED] this {artifact} was built from a provisional game profile and the game may not boot: {g.dir}')
+@@ -2565,6 +2588,23 @@ def report_profile_status(g, reg, pkg_ver, derived, provisional, artifact='IPA',
          say(f'  bring-up on the Mac: DM_GAMES_DIR="{g.dir.parent}" make -C dm/host GAME={g.id} dmhost, see docs/agents')
-+
-+
+ 
+ 
 +def reclaim_ci_inputs(nsp_dir, env):
 +    """Release downloaded CI copies only after all extraction has succeeded."""
 +    if env.get('DM_CI_RECLAIM_INPUTS') != '1':
@@ -809,10 +2420,12 @@ diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
 +            removed += 1
 +    say(f'CI: released {removed} input container copies after extraction; {free_gb(nsp_dir):.1f} GB free')
 +    return removed
- 
- 
++
++
  def main(args=None):
-@@ -2726,6 +2766,7 @@
+     args = args or parse_args([])
+     PROG.mode = progress_mode(args.progress or PROGRESS)
+@@ -2726,6 +2766,7 @@ def main(args=None):
          if on: say(src[k][1])
      PROG.add(glslc + vkcap + glcap + uedec + (gfx == 'nvn'))
      aoc = extract_aoc(nx_cmd, keys, repo, work, app, fam, logs)

@@ -57,7 +57,8 @@ def apply_compatibility(stage: Path, engine) -> dict:
     (provenance / patch_path.name).write_bytes(patch)
     (provenance / manifest_path.name).write_bytes(manifest_bytes)
     return {"patch": patch_path.name, "patch_sha256": source.digest(patch), "files": records,
-            "manifest_sha256": source.digest(manifest_bytes), "strict_replay_verified": True}
+            "manifest_sha256": source.digest(manifest_bytes), "strict_replay_verified": True,
+            "performance_backports": manifest.get("performance_backports", {})}
 
 
 def prepare(upstream: Path, legacy: Path, fork: Path, output: Path, lite=False):

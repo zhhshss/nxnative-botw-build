@@ -1,12 +1,22 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "ff20c3cb0470f430b7bf15897bf77d894d86332435ed02eb6c6cb88ad69f0c36",
+  "patch_sha256": "7f20bcd7a4ea3d997f89306b3d9b3a433dd3aeee52eee9a539800f2533de12a3",
   "files": [
+    {
+      "path": "dm/gfx/nvn/hle_nvn.c",
+      "before_sha256": "6c53455e9cdc4169c00b65aefda5f86d7dade0b4c7c435f4bf22cf2dac5d7e82",
+      "after_sha256": "9c32a53f45a9dcd34bf4634718a6dc2468f344ae35cf35437999c7f2994a0970"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_fstep.h",
+      "before_sha256": "9645633c8f604ad4864286685060d1346623cf513b61f13dbc96f633128b0a44",
+      "after_sha256": "248a74299a48597b8ac2257ed99856be7bada19bc79786eda0e0a2b4f0028bd0"
+    },
     {
       "path": "dm/gfx/nvn/nvn_mtl.m",
       "before_sha256": "6f9492703d7ab208c1a8f72652da577551227b70ee902346034493ee98fa5f69",
-      "after_sha256": "c1d512b2d9af1b09537edb3035264e1153a29e149a525f94fc08b941f765067c"
+      "after_sha256": "76569b51c83ae969b508ffb5b7e5ea56f5f633bfbc9a3b424408c889601e1745"
     },
     {
       "path": "dm/gfx/tests/Makefile",
@@ -19,9 +29,39 @@
       "after_sha256": "b3e5c6a894e3eba8b89926928dd139e11b69f21ae606e7443f1ab05aa8718bfb"
     },
     {
+      "path": "dm/gfx/tests/t_fstep.c",
+      "before_sha256": "32a68b66d4c925aae97cec05b7fd8c8637adbbbc9e1dba53eef124ed0abe0abd",
+      "after_sha256": "97b17d3a6d5dd0014062eb45e1de948bff4ec15dc34232c4ed8d1d18ba8a6325"
+    },
+    {
       "path": "dm/host/botw_touch_layout.h",
       "before_sha256": "517376df3b1403b676d250d17d584d3966d5c3b9c83a821a49e5dbdcfd822cc2",
       "after_sha256": "00d5354ae18bb1c77fdbe43dffb0066bc8ecfe5ee08f1ce7809535d14407b147"
+    },
+    {
+      "path": "dm/host/hle_thread.c",
+      "before_sha256": "29149ca337a98c8e39f7c971d09bd22b79ed475b765e0832da53dc0bd32ccb24",
+      "after_sha256": "91940dd828d894da96ba47a3052e30fd75aa7232f517b457c21e6c46963a9a36"
+    },
+    {
+      "path": "dm/host/tests/t_notify_sched.c",
+      "before_sha256": "0eab2940d233e2e082d7bdbb9e2a8e714eff7701c00e969709d84c20dcd0aed7",
+      "after_sha256": "33fb5346777df6d7b4802c7915a6f304707f2987e29725190ae4ec01489139c3"
+    },
+    {
+      "path": "dm/host/tests/t_pollwait.c",
+      "before_sha256": "d89ede1f9abe9a502a15a778b6aeeb19e1daf42061246733fae5e9a854515ca3",
+      "after_sha256": "5fed61da59a94480114c253e7ed459d20f219ed41ae9f0677ec84342c8e2c075"
+    },
+    {
+      "path": "dm/host/tests/t_preempt.c",
+      "before_sha256": "cd648dd3e6d74d70038bd05f03d9e8dee3d53a22742a741dbff35cedc3b83eda",
+      "after_sha256": "e69e5efaaf29d9d12f607868a1936328664e6985d3b4a0122e72b4eb41e2fe4c"
+    },
+    {
+      "path": "dm/host/tests/t_system_event.c",
+      "before_sha256": "21a625fea9044c9ecd37b90a9399bb10d3193c007c4aeff12cce90d2a475d11f",
+      "after_sha256": "cf3e00d3bea13c03a01a2f78dad459ff9f4afe17f47563be1168fdd0743b24b1"
     },
     {
       "path": "dm/host/tests/t_touchpad_geometry.c",
@@ -72,5 +112,15 @@
       "path": "dm/ios/tools/game_data.py",
       "sha256": "e9ccbe826b0928e12ab3a8de40847978f45c560e330b7945ef11ab9bc80831ae"
     }
-  ]
+  ],
+  "performance_backports": {
+    "seedds/nxnative": [
+      "0fd9b1c88db8ffd7638c313cac7ee6311187018a",
+      "18313129dc9d3b34163bcb97df8cd3749b758df5",
+      "409be9416343a475945a4c003681ac8094a9dcef"
+    ],
+    "devinhurry/nxnative": [
+      "f6f173717c2b3038247ffa1d2bf945b0d489670b"
+    ]
+  }
 }
