@@ -3089,7 +3089,7 @@ index c6d20a6..077e89d 100644
 +"The selected save changed. Reopen the save list and select it again." = "\U6240\U9009\U5b58\U6863\U5df2\U66f4\U6539\U3002\U8bf7\U91cd\U65b0\U6253\U5f00\U5b58\U6863\U5217\U8868\U5e76\U518d\U6b21\U9009\U62e9\U3002";
 +"The selected save changed before mounting; refusing to load another save." = "\U6302\U8f7d\U524d\U6240\U9009\U5b58\U6863\U5df2\U66f4\U6539\Uff0c\U5df2\U963b\U6b62\U52a0\U8f7d\U5176\U4ed6\U5b58\U6863\U3002";
 diff --git a/dm/ios/tests/build_launcher_harness.sh b/dm/ios/tests/build_launcher_harness.sh
-index 623f28f..410155d 100644
+index 623f28f..da03e28 100644
 --- a/dm/ios/tests/build_launcher_harness.sh
 +++ b/dm/ios/tests/build_launcher_harness.sh
 @@ -38,11 +38,15 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -isysroo
@@ -3106,7 +3106,7 @@ index 623f28f..410155d 100644
 -    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" -larchive \
 -    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
 +    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" "$WORK/save_manager.m.o" "$WORK/save_sync.c.o" -larchive \
-+    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/Sources/SaveManagement.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
++    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/Sources/SaveManagement.swift" "$ROOT/dm/ios/Sources/GameData.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
  plutil -lint "$APP/Info.plist"
  codesign --force --sign - "$APP"
  echo "Simulator app: $APP"
