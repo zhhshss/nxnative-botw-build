@@ -3413,7 +3413,7 @@ index ef84107..c84c009 100644
      NSURL *doc=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask][0];
      return !dm_startup_rom_error() && dm_graphics_configure(doc,NSBundle.mainBundle.resourceURL,nil);
 diff --git a/dm/ios/tests/test_romfs_startup.py b/dm/ios/tests/test_romfs_startup.py
-index 57db4a3..7b0c74f 100644
+index 57db4a3..ff40b3a 100644
 --- a/dm/ios/tests/test_romfs_startup.py
 +++ b/dm/ios/tests/test_romfs_startup.py
 @@ -24,6 +24,8 @@ class Startup(unittest.TestCase):
@@ -3425,7 +3425,7 @@ index 57db4a3..7b0c74f 100644
                            'static NSString *fixture_doc, *fixture_tmp, *fixture_bundle;\n#define DM_GAME_ROMFS_MARKER "marker"\n'
                            'static int g_boot_ok, g_argc; static char **g_argv;\n'
                            'static void dm_host_preload_start(int argc, char **argv) { (void)argc; (void)argv; }\n'
-@@ -39,16 +41,38 @@ class Startup(unittest.TestCase):
+@@ -39,16 +41,39 @@ class Startup(unittest.TestCase):
                            '\nstatic void romfs_identity_report(NSString *doc) { (void)doc; }\n'
                            'int main(int argc, char **argv) { @autoreleasepool { if (argc < 3) return 2;\n'
                            'fixture_doc = @(argv[1]); fixture_tmp = @(argv[2]); fixture_bundle = argc > 3 ? @(argv[3]) : @"/nonexistent-fixture";\n'
@@ -3460,7 +3460,8 @@ index 57db4a3..7b0c74f 100644
 +            result = subprocess.run([str(self.locator), str(doc), str(tmp)], env=env, capture_output=True, text=True)
 +            mounted = library / 'saves/default/save'
 +            self.assertEqual(result.returncode, 0, result.stderr)
-+            self.assertIn(f'fixture save:{mounted}\n', result.stderr)
++            line = next(line for line in result.stderr.splitlines() if line.startswith('fixture save:'))
++            self.assertEqual(Path(line.removeprefix('fixture save:')).resolve(), mounted.resolve())
 +            self.assertEqual((mounted / '0/game_data.sav').read_bytes(), b'legacy progress')
  
      def test_invalid_image_preserves_working_folder_and_valid_image_replaces_it(self):
