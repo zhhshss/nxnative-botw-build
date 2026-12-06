@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "7d64d4a4ba6a346c94a40b08a2c7fdb6fff07dc127ba8d5d0528bec2b21807b9",
+  "patch_sha256": "c48d8aa27c098e04c21863a1f65a1365da8c75afaef03e2871d611ccf0533422",
   "files": [
     {
       "path": "dm/gfx/nvn/hle_nvn.c",
@@ -54,6 +54,11 @@
       "after_sha256": "1aee2718377326055d46d343b363388bd2679ea87162d39d405424ccc056fdb7"
     },
     {
+      "path": "dm/host/Makefile",
+      "before_sha256": "ea2f71bcc755b98217e790033abbaea16d7641a69d5598e7087bd34a08a1528b",
+      "after_sha256": "df22abbb123df1965699d0b2eae5bd89b1681720bfbb7eabfb3325fff2edea4b"
+    },
+    {
       "path": "dm/host/botw_touch_layout.h",
       "before_sha256": "517376df3b1403b676d250d17d584d3966d5c3b9c83a821a49e5dbdcfd822cc2",
       "after_sha256": "00d5354ae18bb1c77fdbe43dffb0066bc8ecfe5ee08f1ce7809535d14407b147"
@@ -62,6 +67,21 @@
       "path": "dm/host/hle_thread.c",
       "before_sha256": "29149ca337a98c8e39f7c971d09bd22b79ed475b765e0832da53dc0bd32ccb24",
       "after_sha256": "91940dd828d894da96ba47a3052e30fd75aa7232f517b457c21e6c46963a9a36"
+    },
+    {
+      "path": "dm/host/module.modulemap",
+      "before_sha256": "38850aa259f8c0dd5e8a822dec194834f4f0fe19d7cc4654757c044adff3b3f9",
+      "after_sha256": "ee1512d17d72df1a9ea67e66a870f34ea55bf560ab58a29584729efa7bac2a14"
+    },
+    {
+      "path": "dm/host/save_sync.c",
+      "before_sha256": "40a8c81658af4e76e5b9ca5907fe90f754ad9fc1c25448a8b086ff3b04302278",
+      "after_sha256": "1e3b317844bf940840d889897ae544df9488b6a056d89fba2e42892e5f776927"
+    },
+    {
+      "path": "dm/host/save_sync.h",
+      "before_sha256": "81881a9402e60956537212e1b2a86f64e54dbc70f7eeaf583861cc9b61902e5e",
+      "after_sha256": "5f58c613c1c1c433f9801976ed611e5d5c85a64fe12cb56dde4934531ca3146f"
     },
     {
       "path": "dm/host/tests/t_notify_sched.c",
@@ -94,9 +114,49 @@
       "after_sha256": "458495355c856de17de397be4247e6188133cdf8f8ef833cc53f15836503dde8"
     },
     {
+      "path": "dm/ios/Sources/GameFiles.h",
+      "before_sha256": "1397940683048189d3069d840752eef472fc1e1b636d9d928d46ffcf62838c3d",
+      "after_sha256": "a7ff49e154a2b49d7dd5539722392d6244ddcd8fb048fd7445172c1eaa5b36cd"
+    },
+    {
       "path": "dm/ios/Sources/Launcher.swift",
       "before_sha256": "00b9ab6ccf01c55aed5058b678fca84a172a9274176de173087372ad2e1cebab",
-      "after_sha256": "e5bf62b597705c4bd377d4dee7f5229409924071d1a18e7720bbf831da7b70d7"
+      "after_sha256": "700461b0baaf7029519974df4d6f2e9bc97e08f9daa13eb870020de0aa630fc0"
+    },
+    {
+      "path": "dm/ios/Sources/LauncherRow.swift",
+      "before_sha256": "9b88b98029428c9cb2c3c2e7da2a09184c90679226dae1b16532d64647ab44e9",
+      "after_sha256": "55def78d3ea8d1a6f41ad1db3dab4d8bbecb8230718cf3fdd00b53a753c01f05"
+    },
+    {
+      "path": "dm/ios/Sources/LauncherSettings.swift",
+      "before_sha256": "ac91ca15b78ce185f8bbb15b4eec8176e6335956d69dc488fb6e95951190f60d",
+      "after_sha256": "8a2ab8566ba3163acfeec1dc73d3cf0b4ae83fcc1de645c24f7e6963ed271d78"
+    },
+    {
+      "path": "dm/ios/Sources/en.lproj/Localizable.strings",
+      "before_sha256": "48a902a16f43e0c2486759506e7995f59bc3fc6b0fd489e13e67ab18b69b68b0",
+      "after_sha256": "127d08657eb5809f900c00a8659c54d7affa3e60e4b105b5959842eced763f45"
+    },
+    {
+      "path": "dm/ios/Sources/front_ios.m",
+      "before_sha256": "d9e07840281ded354ba92425d9296d33947d6f37e2cd6723dad4b6223a890c61",
+      "after_sha256": "fd77e7b73e9ef988a4cae4ae9cef379fe923fca050e1f44f4aa5fa787dc8bd06"
+    },
+    {
+      "path": "dm/ios/Sources/main.m",
+      "before_sha256": "51e024c61d4cd61efc827e45e95ff6115bc554feb6abd47859b4b4fdf91ff18e",
+      "after_sha256": "17027bb2d2810b43498115dd4cca5854baa876d48d3430f3f91a47838993833d"
+    },
+    {
+      "path": "dm/ios/Sources/zh-Hans.lproj/Localizable.strings",
+      "before_sha256": "aeabbd7c53a6673095f96be14dc00992a8c6395d1d5cc18dfd3523bae9bb288e",
+      "after_sha256": "16c08f720580224b3f37a18ce9998ad369f6b97e10f59eb12681bfef49039539"
+    },
+    {
+      "path": "dm/ios/tests/build_launcher_harness.sh",
+      "before_sha256": "4b61aac254005855ecf779702528053ec4786990f519dabd85b53fbee6f8dd9a",
+      "after_sha256": "cf58f6efbcbab1ecf2aa4e750e11833e5bf40fca98424d79af6c16b300628efe"
     },
     {
       "path": "dm/ios/tests/ios_look_harness.m",
@@ -104,9 +164,19 @@
       "after_sha256": "87e10b06456d8958b0e7c3b9ff506c90c25210be5a5b72693591cfa529b3d9ff"
     },
     {
+      "path": "dm/ios/tests/launcher_resource_harness.m",
+      "before_sha256": "37bfa42857acdb9c09a8c28365e25f946e3e3a9633a5243bbab5cec13b994091",
+      "after_sha256": "d07317df847185b8894650355d36f50148c533678ebdd62969a6afdc181d1cba"
+    },
+    {
+      "path": "dm/ios/tests/test_romfs_startup.py",
+      "before_sha256": "34d14a943e6089fcba93dcc4fa4c06731a0d3b8b5cd3ebd9482f87601bf47d8d",
+      "after_sha256": "4f636ba12324697b4c7449b3e599dddb2026b81c8a3d45f69c1bd87a3b62040e"
+    },
+    {
       "path": "dm/ios/tools/build_ipa.sh",
       "before_sha256": "d39921efee82345e6942b366ab19b16ed417a9f7078324c3d56b7cd261513a28",
-      "after_sha256": "3767f48b846d406f7e74701feb2d606b82ed997cd681003194050fba5976ee24"
+      "after_sha256": "049aea7051572ff01b40c9d48d19f5ef0ff85f1817f749d56f79759c3f390f3f"
     },
     {
       "path": "scripts/build_ipa_from_nsp.py",
@@ -141,6 +211,74 @@
     ],
     "devinhurry/nxnative": [
       "f6f173717c2b3038247ffa1d2bf945b0d489670b"
+    ]
+  },
+  "save_library": {
+    "repository": "devinhurry/nxnative",
+    "source_commit": "ae275e9e054fa90258295a70fed732c6f54fddca",
+    "files": [
+      {
+        "path": "dm/games/01007EF00011E000/save_preview.json",
+        "sha256": "fab640a206d4228f2926f2847b720b4a6653d32fb357f343be1e07b57ba98fd0"
+      },
+      {
+        "path": "dm/host/save_manager.h",
+        "sha256": "dcf1c4070d04a1761e88d11e45857fcc6b85c212e99fd5f4dc5e1fbd77616e20"
+      },
+      {
+        "path": "dm/host/save_manager.m",
+        "sha256": "493721e390dc25c295906eed61c2de6415166dd646950b5b39d4b9d81da5a067"
+      },
+      {
+        "path": "dm/host/tests/save_manager_driver.m",
+        "sha256": "0100cd14e2271f64c5435b886e3af988a1fb9c3a1317d75c7411fda7b880e4c9"
+      },
+      {
+        "path": "dm/ios/Sources/SaveManagement.swift",
+        "sha256": "4d8058ad0e8305dd584cd00edc349b43ff5394ff2205ea5300ea51d655d5d668",
+        "upstream_sha256": "3f80e3aa150363b1df657144f00f549103de8cc213209aac455c0f9890a6d650"
+      },
+      {
+        "path": "dm/tools/save_preview.py",
+        "sha256": "4339b36ccc10d6f5206340cf5defec2cac89c9314c42610afcdf273809a1389c",
+        "upstream_sha256": "94fc6f3f64e161ce6e4f18da7205765c4c344082fdcd984acefa440ee0f937a3"
+      },
+      {
+        "path": "dm/tools/saves.m",
+        "sha256": "a1d659d32739df1ddfc8884d6dc851e86a1612312eb111b90bf918cdaa59a39f"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/COPYING",
+        "sha256": "b2cdf763345de2de34cebf54394df3c61a105c3b71288603c251f2fa638200ba"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/README.md",
+        "sha256": "1aacc21a409e0bf02afd0c9e0001939fba425ca7c09ad1733248cad1cfa008ac"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/test_read_format_rar.rar",
+        "sha256": "d421b86f6290aefad61b2a36737253b2b30fe27c156bd95abfc230f24fe0307e"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/test_read_format_rar5_compressed.rar",
+        "sha256": "68f9d7e2662cd5bc5607ba9c6bf1edbf121cf3b08011a7d8643091791750a7c8"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/test_read_format_rar5_stored.rar",
+        "sha256": "35d75e315d164d2e329afc28f7d844f013271b4fcffd4ddd78efcdd114a383a7"
+      },
+      {
+        "path": "dm/tools/tests/fixtures/save_archives/test_read_format_rar_windows.rar",
+        "sha256": "8d689455e9ecd92c19426604e2360b5ef8eb023890fe46aabbe2864260b70fc9"
+      },
+      {
+        "path": "dm/tools/tests/test_save_manager.py",
+        "sha256": "bd2701dcebb1f98cc929291c898d8e9e581565eaf676b20bbf070a655e6aedb1"
+      },
+      {
+        "path": "scripts/saves.py",
+        "sha256": "1395986b95218e2d647216f0b1aaf4b99d60d411a532d6b83d473e881f827146"
+      }
     ]
   }
 }

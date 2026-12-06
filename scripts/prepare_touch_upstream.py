@@ -20,6 +20,19 @@ FORK_PIN = "d1ba3e97876da86ff616c6d8e8d684b968fb8c5d"
 CHAIN = "ca8b9c5b4e34"
 
 
+def restore_files(stage: Path, records: list[dict], bundled: Path, checkout: Path | None = None) -> None:
+    for record in records:
+        target = source.safe_relative(record["path"])
+        path = stage / target
+        if path.exists() or path.is_symlink():
+            raise source.PreparationError("Bundled source unexpectedly exists: " + target)
+        data = source.blob(checkout, target) if checkout is not None else (bundled / target).read_bytes()
+        if source.digest(data) != record["sha256"]:
+            raise source.PreparationError("Bundled source differs: " + target)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
 def apply_compatibility(stage: Path, engine) -> dict:
     patch_path = source.PATCH_ROOT / "current-touch-compat.patch"
     manifest_path = patch_path.with_suffix(".json")
@@ -77,19 +90,10 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
         temporary = Path(name)
         copied = source.copy_entries(upstream, entries, temporary)
         (temporary / "build-provenance").mkdir()
-        restored = []
-        for record in manifest["legacy_files"]:
-            target = source.safe_relative(record["path"])
-            path = temporary / target
-            if path.exists():
-                raise source.PreparationError("Legacy compatibility file unexpectedly exists: " + target)
-            data = (source.blob(legacy, target) if legacy is not None
-                    else (source.PATCH_ROOT / "legacy-nxrom" / target).read_bytes())
-            if source.digest(data) != record["sha256"]:
-                raise source.PreparationError("Legacy compatibility source differs: " + target)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-            restored.append(record)
+        restored = manifest["legacy_files"]
+        restore_files(temporary, restored, source.PATCH_ROOT / "legacy-nxrom", legacy)
+        save_library = manifest["save_library"]
+        restore_files(temporary, save_library["files"], source.PATCH_ROOT / "save-library")
         compatibility = apply_compatibility(temporary, engine)
         header = temporary / "dm/gfx/nvn/dmsh_chain.h"
         if f'#define DMSH_CHAIN "{CHAIN}"' not in header.read_text():
@@ -99,6 +103,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
                       "upstream": {"repository": "devinhurry/touch-the-wild", "commit": TOUCH_PIN, "shader_chain": CHAIN},
                       "legacy_data": {"source_commit": LEGACY_PIN, "files": restored, "format": "NXROM001",
                                       "source": "checkout" if legacy is not None else "bundled snapshot"},
+                      "save_library": save_library,
                       "compatibility_patch": compatibility, "copied": copied,
                       "limitations": {"game_data_included": False, "device_tested": False, "shader_binaries_included": False}}
         (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")

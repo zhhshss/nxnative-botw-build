@@ -1264,6 +1264,30 @@ index 4e88e54..ba09b03 100644
          EXPECT("whole-window capture callback completes",0,(int)dispatch_semaphore_wait(grabbed,dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC)));
          res_remove(big);g_fx_mode=0;
      } else printf("no Metal 4 MetalFX spatial scaler on this GPU: the MetalFX present is not checked\n");
+diff --git a/dm/host/Makefile b/dm/host/Makefile
+index 141a620..5d70aa4 100644
+--- a/dm/host/Makefile
++++ b/dm/host/Makefile
+@@ -18,7 +18,7 @@ include ../mac/min_os.mk
+ include ../mac/host_ui.mk
+ CFLAGS=-O1 -g -Wall -Wno-unused-function -mmacosx-version-min=$(MACOS_MIN)
+ # Service-layer takeover hle_*.c files are included by wildcard: adding a file does not touch this line (avoids merge conflicts)
+-SRC=main.c loader.c hle.c crash.c probe.c thread.c save_sync.c memstat.m haptics_apple.m $(sort $(wildcard hle_*.c)) front_mac.m entry.S
++SRC=main.c loader.c hle.c crash.c probe.c thread.c save_sync.c save_manager.m memstat.m haptics_apple.m $(sort $(wildcard hle_*.c)) front_mac.m entry.S
+ # NVN null device + nn::vi + the Vulkan layer (dm/gfx/)
+ # Sources under dm/gfx, dm/gfx/nvn, dm/gfx/tex, dm/gfx/vk and dm/gfx/gl are included by wildcard (tests/ and metal/ do not go into the host): adding a file does not touch this line
+ GFX=$(sort $(wildcard ../gfx/*.c ../gfx/nvn/*.c ../gfx/nvn/*.m ../gfx/nvn/*.S ../gfx/tex/*.c ../gfx/tex/*.m ../gfx/vk/*.m ../gfx/gl/*.m))
+@@ -64,8 +64,8 @@ endif
+ endif
+ .PHONY: FORCE
+ FORCE:
+-dmhost: file_backed_heap.h memory_mode.h $(SRC) $(GFX) ../third_party/stb_vorbis/stb_vorbis.c dm.h hle.h romfs_image.h save_sync.h dm_input.h touchpad_geometry.h botw_stick_settings.h botw_touch_layout.h pad_slots.h hle_haptics.h haptics_apple.h motion_fusion.h motion_apple.h motion_pro.h motion_pro_mac.h pad_apple.h pad_hid.h pad_hid_mac.h front.h botw_touch_actions.h botw_touch_menu.h botw_touch_screens.inc botw_ui_audit.inc botw_rune_icon.h botw_touch_style.h $(GFX_H) $(GAME_H) $(GAME_STAMP) $(VPX_LIB) $(MSL_H) $(MAC_UI_OBJECT)
+-	clang $(CFLAGS) -I../gfx/nvn/include -I$(dir $(MSL_H)) -I../third_party/vulkan-headers/include -I$(dir $(GAME_H)) -I$(VPX) -I../third_party/stb_vorbis -fobjc-arc -o $@ $(SRC) $(GFX) $(VPX_LIB) $(MAC_UI_OBJECT) $(MAC_UI_LINK) -framework Cocoa -framework QuartzCore -framework Metal -framework MetalFX -framework GameController -framework CoreHaptics -framework IOKit -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework ImageIO -framework UniformTypeIdentifiers
++dmhost: file_backed_heap.h memory_mode.h $(SRC) $(GFX) ../third_party/stb_vorbis/stb_vorbis.c dm.h hle.h romfs_image.h save_sync.h save_manager.h dm_input.h touchpad_geometry.h botw_stick_settings.h botw_touch_layout.h pad_slots.h hle_haptics.h haptics_apple.h motion_fusion.h motion_apple.h motion_pro.h motion_pro_mac.h pad_apple.h pad_hid.h pad_hid_mac.h front.h botw_touch_actions.h botw_touch_menu.h botw_touch_screens.inc botw_ui_audit.inc botw_rune_icon.h botw_touch_style.h $(GFX_H) $(GAME_H) $(GAME_STAMP) $(VPX_LIB) $(MSL_H) $(MAC_UI_OBJECT)
++	clang $(CFLAGS) -I../gfx/nvn/include -I$(dir $(MSL_H)) -I../third_party/vulkan-headers/include -I$(dir $(GAME_H)) -I$(VPX) -I../third_party/stb_vorbis -fobjc-arc -o $@ $(SRC) $(GFX) $(VPX_LIB) $(MAC_UI_OBJECT) $(MAC_UI_LINK) -framework Cocoa -framework QuartzCore -framework Metal -framework MetalFX -framework GameController -framework CoreHaptics -framework IOKit -framework AudioToolbox -framework VideoToolbox -framework CoreMedia -framework CoreVideo -framework ImageIO -framework UniformTypeIdentifiers -larchive
+ clean:   # the host and everything make generates for it (gen/: the profile headers, the game stamp and the libvpx build; dmhost_* and *.dSYM beside them, as in .gitignore)
+ 	rm -rf gen dmhost dmhost_* *.dSYM
+ .PHONY: clean
 diff --git a/dm/host/botw_touch_layout.h b/dm/host/botw_touch_layout.h
 index b662781..a5d7240 100644
 --- a/dm/host/botw_touch_layout.h
@@ -1921,6 +1945,188 @@ index 88fed5f..94eb902 100644
 -    pthread_mutex_unlock(&G);
 +    g_unlock();
  }
+diff --git a/dm/host/module.modulemap b/dm/host/module.modulemap
+index 8c03bf0..0f6035a 100644
+--- a/dm/host/module.modulemap
++++ b/dm/host/module.modulemap
+@@ -2,6 +2,7 @@ module DmTouchPad {
+     header "botw_touch_layout.h"
+     header "memory_mode.h"
+     header "launcher_settings.h"
++    header "save_manager.h"
+     header "aoc_files.h"
+     export *
+ }
+diff --git a/dm/host/save_sync.c b/dm/host/save_sync.c
+index 9e46d9f..f901a14 100644
+--- a/dm/host/save_sync.c
++++ b/dm/host/save_sync.c
+@@ -327,8 +327,36 @@ static int backup_dir(const char *save, const char *side, char *out, size_t n) {
+     return 0;
+ }
+ 
+-// DM_SAVE_SYNC → <folder>/<title ID>/save.dmsync; 0 when sync is off
+-static int cloud_file(const char *title, char *out, size_t n) {
++int ss_valid_slot_id(const char *slot) {
++    if (!slot || !*slot || strlen(slot) > 128 || slot[0] == '.') return 0;
++    for (const unsigned char *p = (const unsigned char *)slot; *p; p++)
++        if (*p < 32 || *p == 127 || *p == '/' || *p == '\\') return 0;
++    const char *reserved[] = {"slots", "staging", "trash", "current.json", "current.json.bak", NULL};
++    for (int i = 0; reserved[i]; i++) if (!strcasecmp(slot, reserved[i])) return 0;
++    // The legacy cloud identity has one spelling, including on case-sensitive disks.
++    return strcasecmp(slot, "default") || !strcmp(slot, "default");
++}
++
++// Accept the flat layout and the first managed layout for cloud compatibility.
++int ss_slot_id(const char *save, char *out, size_t n) {
++    if (!save || !out || !n) return 0;
++    char path[PATH_MAX];
++    if (strlcpy(path, save, sizeof path) >= sizeof path) return 0;
++    size_t len = strlen(path); while (len > 1 && path[len - 1] == '/') path[--len] = 0;
++    char *tail = strrchr(path, '/');
++    if (!tail || strcmp(tail, "/save")) return 0;
++    *tail = 0;
++    char *slot = strrchr(path, '/'); if (!slot) return 0;
++    *slot++ = 0;
++    len = strlen(path);
++    if ((len < 6 || strcmp(path + len - 6, "/saves")) &&
++        (len < 12 || strcmp(path + len - 12, "/saves/slots"))) return 0;
++    if (!ss_valid_slot_id(slot)) return 0;
++    return strlcpy(out, slot, n) < n;
++}
++
++// No shared mutable cloud index: old apps always see the default slot alone.
++int ss_cloud_file(const char *save, const char *title, char *out, size_t n) {
+     const char *v = getenv("DM_SAVE_SYNC"); char dir[PATH_MAX], id[24];
+     if (!v || !*v || !strcmp(v, "0")) return 0;
+     if (!strcmp(v, "icloud")) {
+@@ -351,8 +379,14 @@ static int cloud_file(const char *title, char *out, size_t n) {
+     if (!*id || strchr(id, '/')) return 0;
+     // The game's own folder chosen instead of the one above it (a picker shows <folder>/<title ID> once another device has synced): taken as it is, not given a second <title ID>
+     const char *last = strrchr(dir, '/');
+-    if (!strcasecmp(last ? last + 1 : dir, id)) return snprintf(out, n, "%s/save.dmsync", dir) < (int)n;
+-    return snprintf(out, n, "%s/%s/save.dmsync", dir, id) < (int)n;
++    if (strcasecmp(last ? last + 1 : dir, id)) {
++        char parent[PATH_MAX]; strlcpy(parent, dir, sizeof parent);
++        if (snprintf(dir, sizeof dir, "%s/%s", parent, id) >= (int)sizeof dir) return 0;
++    }
++    char slot[129];
++    if (ss_slot_id(save, slot, sizeof slot) && strcmp(slot, "default"))
++        return snprintf(out, n, "%s/slots/%s/save.dmsync", dir, slot) < (int)n;
++    return snprintf(out, n, "%s/save.dmsync", dir) < (int)n;
+ }
+ 
+ // The platform's fetch, given at most `ms`: a download iCloud never finishes must not hold the game at its first save mount. One that comes too late is dropped
+@@ -409,6 +443,30 @@ static int pull(const char *save, const char *bundle, ss_meta *r, char *kept, si
+     return 0;
+ }
+ 
++// Only the manager creates this marker, before publishing a discovered slot.
++// Keep it until a whole checked archive has arrived; opening an empty slot when
++// iCloud is unavailable must not create a new game over its existing progress.
++int ss_prepare_pending(const char *save, const char *title) {
++    char marker[PATH_MAX], cloud[PATH_MAX], tmp[PATH_MAX], bundle[PATH_MAX], kept[PATH_MAX];
++    if (snprintf(marker, sizeof marker, "%s", save) >= (int)sizeof marker) return 0;
++    char *last = strrchr(marker, '/'); if (!last) return 1;
++    *last = 0;
++    if (strlcat(marker, "/cloud-pending", sizeof marker) >= sizeof marker) return 0;
++    if (access(marker, F_OK)) return errno == ENOENT;
++    if (!ss_cloud_file(save, title, cloud, sizeof cloud)) return 0;
++    if (snprintf(tmp, sizeof tmp, "%s.sync-tmp/bootstrap", save) >= (int)sizeof tmp ||
++        snprintf(bundle, sizeof bundle, "%s/cloud.dmsync", tmp) >= (int)sizeof bundle ||
++        rm_tree(tmp) || mkdirs(tmp)) return 0;
++    ss_meta meta; int ok = 0;
++    if (fetch_timed(cloud, bundle, FETCH_MS) != 1 || ss_read(bundle, NULL, &meta) || strcasecmp(meta.title, title)) goto done;
++    if (pull(save, bundle, &meta, kept, sizeof kept)) goto done;
++    write_base(save, meta.hash);
++    ok = !unlink(marker);
++ done:
++    rm_tree(tmp);
++    return ok;
++}
++
+ // What this device committed goes to the cloud, unless the cloud already has it. A cloud save changed since this device's last sync (another device sent it) is kept first.
+ // 1 = in step with the cloud, 0 = not: the cloud cannot be read or written now (the next Commit, a flush or the Mac launcher tries again)
+ static int send_save(const char *save, const char *title, const char *cloud) {
+@@ -426,7 +484,11 @@ static int send_save(const char *save, const char *title, const char *cloud) {
+     read_base(save, base);
+     if (!mine.files || !strcmp(mine.hash, base)) { ok = 1; goto done; }   // no save yet, or the one already in step
+     if ((got = fetch_timed(cloud, theirs, FETCH_MS)) < 0) { SLOG("the cloud's save %s cannot be read now; sending later", cloud); goto done; }
+-    if (got && ss_read(theirs, NULL, &other)) SRED("the cloud's save %s is damaged; this device's replaces it", cloud);
++    int damaged = got && ss_read(theirs, NULL, &other);
++    if (got && !damaged && strcasecmp(other.title, title)) {
++        SRED("the cloud's save belongs to %s, not %s: not replaced", other.title, title); goto done;
++    }
++    if (damaged) SRED("the cloud's save %s is damaged; this device's replaces it", cloud);
+     else if (got && !strcmp(other.hash, mine.hash)) { write_base(save, mine.hash); ok = 1; goto done; }
+     else if (got && other.files && strcmp(other.hash, base)) {
+         if (backup_dir(save, "cloud", kept, sizeof kept) || ss_read(theirs, kept, &other)) { SRED("cannot keep the cloud's save before replacing it (errno=%d); not sent", errno); goto done; }
+@@ -447,6 +509,7 @@ done:
+ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER, g_mount_mu = PTHREAD_MUTEX_INITIALIZER;
+ static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
+ static _Atomic int g_on;
++int save_sync_active(void) { return atomic_load(&g_on); }
+ static int g_mounted, g_want, g_busy, g_failed;   // the mount ran; a send asked for without a Commit (the mount found this save newer, a flush); a send running; the last one failed
+ static uint64_t g_commits, g_sent;                // Commits seen; the Commits the last send covered
+ static char g_save[PATH_MAX], g_title[24], g_cloud[PATH_MAX];
+@@ -476,7 +539,7 @@ static void *sender(void *arg) {
+ static void mount_once(const char *save, const char *title) {
+     char cloud[PATH_MAX], tmp[PATH_MAX], theirs[PATH_MAX], base[SS_HASH + 1], kept[PATH_MAX], t[32];
+     ss_meta mine, other; memset(&other, 0, sizeof other);
+-    if (!cloud_file(title, cloud, sizeof cloud)) return;
++    if (!ss_cloud_file(save, title, cloud, sizeof cloud)) return;
+     SLOG("on: %s", cloud);
+     snprintf(tmp, sizeof tmp, "%s.sync-tmp", save); snprintf(theirs, sizeof theirs, "%s/in.dmsync", tmp);
+     if (rm_tree(tmp) || mkdirs(tmp)) { SRED("cannot make %s (errno=%d): off", tmp, errno); return; }   // rm_tree: what an earlier session left
+@@ -538,7 +601,7 @@ int save_sync_after_exit(const char *save, const char *title) {   // save: DM_SA
+     char cloud[PATH_MAX], dd[PATH_MAX];
+     if (!save || !*save) return 1;
+     snprintf(dd, sizeof dd, "%s", save); size_t L = strlen(dd); while (L > 1 && dd[L - 1] == '/') dd[--L] = 0;
+-    return !cloud_file(title, cloud, sizeof cloud) || send_save(dd, title, cloud);
++    return !ss_cloud_file(save, title, cloud, sizeof cloud) || send_save(dd, title, cloud);
+ }
+ 
+ // ---------- the platform's parts: these defaults are plain file copies, which the Mac's iCloud Drive takes (it downloads a file a read asks for) ----------
+diff --git a/dm/host/save_sync.h b/dm/host/save_sync.h
+index f05c367..fce85ac 100644
+--- a/dm/host/save_sync.h
++++ b/dm/host/save_sync.h
+@@ -1,6 +1,7 @@
+ // Saves through a cloud folder (iCloud Drive), so the Mac app and the iPhone app of one game play on from the same save. Off unless DM_SAVE_SYNC names the folder
+ // (each app's launcher sets the folder the player chose in its Cloud saves: dm/mac/launcher.c from the Mac settings window, CloudSaves.m on the iPhone; "icloud" is iCloud Drive/nxnative Saves).
+-// The folder holds one file per game, <folder>/<title ID>/save.dmsync (a folder named after the title ID is taken as the game's own): the committed save (DM_SAVE and DM_SAVE_device) packed into one file. iCloud replaces a file as a
++// The default slot (and unmanaged/old clients) uses <folder>/<title ID>/save.dmsync; additional managed slots use <title ID>/slots/<UUID>/save.dmsync.
++// A folder named after the title ID is taken as the game's own. Each file holds the committed save (DM_SAVE and DM_SAVE_device). iCloud replaces a file as a
+ // whole but syncs a folder file by file, and a save that is half one device's and half the other's is worse than either.
+ // When: the cloud's copy comes in at the game's first save mount (hle_fs.c, before the work directory is cloned from the committed save); the committed save goes out a few
+ // seconds after a Commit, on a thread of its own (the game never waits), when the iPhone app goes to the background, and from the Mac launcher once the host has exited.
+@@ -9,6 +10,7 @@
+ // Every save this replaces, here or in the cloud, is kept first in <DM_SAVE>-backups/<date> <side>; the newest 10 of each side stay.
+ #pragma once
+ #include <stdint.h>
++#include <stddef.h>
+ 
+ #define SS_HASH 32   // hex digits of a save's hash: the first 16 bytes of a SHA-256
+ 
+@@ -31,8 +33,18 @@ typedef enum { SS_KEEP, SS_PULL, SS_PUSH } ss_way;
+ // Which way, from the three hashes ("" for none: no save here, no sync yet, nothing in the cloud) and, when both sides changed, their times. *both = both changed
+ ss_way ss_decide(const char *local, const char *base, const char *remote, int64_t local_saved, int64_t remote_saved, int *both);
+ 
++// Managed saves keep the legacy cloud file for "default". Other slots use
++// <title ID>/slots/<UUID>/save.dmsync. Unmanaged DM_SAVE paths retain legacy behavior.
++int ss_slot_id(const char *save, char *out, size_t size);
++int ss_valid_slot_id(const char *slot);
++int ss_cloud_file(const char *save, const char *title, char *out, size_t size);
++// A discovered cloud-only slot cannot start as an empty new game while offline.
++// Returns 1 when usable, 0 when its initial checked download is still pending.
++int ss_prepare_pending(const char *save, const char *title);
++
+ // ---- the host ----
+ void save_sync_mount(const char *save, const char *title);   // the game's first save mount (hle_fs.c): brings the cloud's save in when it is the one to keep, starts the sender
++int save_sync_active(void);              // initialization succeeded and a sender is running
+ void save_sync_committed(void);           // a Commit went through (hle_fs.c, under its locks: it only wakes the sender)
+ int save_sync_flush(int timeout_ms);      // sends now what was committed and not sent (the iPhone app going to the background): 1 = in step with the cloud, 0 = not (yet)
+ int save_sync_after_exit(const char *save, const char *title);   // the Mac launcher once the host has exited (a crash included): 1 = in step, 0 = not
 diff --git a/dm/host/tests/t_notify_sched.c b/dm/host/tests/t_notify_sched.c
 index 6e3463e..1524964 100644
 --- a/dm/host/tests/t_notify_sched.c
@@ -2404,11 +2610,86 @@ index 80d73fa..6decca8 100644
      motion_update_flip(self.window.windowScene);
      [self checkLookGeometry];
      [self syncBotwTouchProfile];
+diff --git a/dm/ios/Sources/GameFiles.h b/dm/ios/Sources/GameFiles.h
+index eb1b021..605f7d9 100644
+--- a/dm/ios/Sources/GameFiles.h
++++ b/dm/ios/Sources/GameFiles.h
+@@ -4,6 +4,7 @@
+ NSString *front_ios_game_image_error(NSString *path);   // nil only for a complete image accepted by this app
+ BOOL dm_import_game_image(NSURL *source, NSURL *documents, NSError **error);
+ NSString *dm_startup_rom_error(void);
++NSString *dm_startup_save_error(void);
+ int dm_startup_dlc_count(void);
+ NSString *dm_startup_graphics_error(void);
+ BOOL dm_startup_prepare(void);
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
-index b8bb6ea..6aa697b 100644
+index b8bb6ea..f1f261c 100644
 --- a/dm/ios/Sources/Launcher.swift
 +++ b/dm/ios/Sources/Launcher.swift
-@@ -205,7 +205,28 @@ private struct LauncherView: View {
+@@ -19,6 +19,8 @@ private func info(_ key: String) -> Any? { Bundle.main.object(forInfoDictionaryK
+ /// Cloud saves: an iCloud Drive folder shared with the Mac app (chosen in its settings window's
+ /// Cloud saves too). The host brings the save in from there when the game starts and
+ /// sends it there after each save (dm/host/save_sync.h); the folder is a bookmark (CloudSaves.m).
++func configureSaveCloud() { dm_cloud_saves_env() }
++
+ struct CloudSavesSection: View {
+     @State private var folder: String = ""
+     @State private var note: String = ""
+@@ -38,6 +40,7 @@ struct CloudSavesSection: View {
+                     DocumentPicker(types: [.folder]) { url in
+                         picking = false
+                         if dm_store_cloud_saves(url) {
++                            configureSaveCloud()
+                             note = "Saved. The game uses this folder when you press Play."
+                             refresh()
+                         } else {
+@@ -47,7 +50,7 @@ struct CloudSavesSection: View {
+                 }
+             if !folder.isEmpty {
+                 Button("Turn off cloud saves", role: .destructive) {
+-                    dm_clear_cloud_saves(); refresh(); note = ""
++                    dm_clear_cloud_saves(); configureSaveCloud(); refresh(); note = ""
+                 }
+             }
+         } footer: {
+@@ -111,6 +114,7 @@ private struct LauncherView: View {
+     @State private var dlcCount = 0
+     @State private var resourceStatus: String?
+     @State private var importError: String?
++    @State private var startupError: String?
+     @State private var importProgress: Double = 0
+     @State private var graphicsVersion: String?
+     @State private var graphicsMetal: String?
+@@ -144,6 +148,9 @@ private struct LauncherView: View {
+         .alert("Import failed", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+             Button("OK") { importError = nil }
+         } message: { Text(importError ?? "") }
++        .alert("Cannot start the game", isPresented: Binding(get: { startupError != nil }, set: { if !$0 { startupError = nil } })) {
++            Button("OK") { startupError = nil }
++        } message: { Text(startupError ?? "") }
+         .sheet(item: $importing) { kind in
+             DocumentPicker(types: kind == .rom ? [.data] : [.zip]) { url in
+                 importing = nil
+@@ -162,9 +169,16 @@ private struct LauncherView: View {
+     }
+ 
+     private func finishStart() {
++        guard !importBusy && !checkingResources && !m.saveOperationBusy && !m.saveSelectionPending else { return }
+         m.apply()
+-        if dm_startup_prepare() { sessionLauncherModel = m; play() }
+-        else { refreshResources() }
++        configureSaveCloud()
++        do {
++            try SaveLibrary().validateForLaunch(owner: m)
++            if dm_startup_prepare() { sessionLauncherModel = m; play() }
++            else if let error = dm_startup_save_error() {
++                startupError = NSLocalizedString(error, comment: "Save startup error")
++            } else { refreshResources() }
++        } catch { startupError = NSLocalizedString(error.localizedDescription, comment: "Save startup error") }
+     }
+ 
+     private func refreshResources(autoImport: Bool = true) {
+@@ -205,7 +219,28 @@ private struct LauncherView: View {
          DispatchQueue.global(qos: .userInitiated).async {
              var error: NSError?
              let ok: Bool
@@ -2438,6 +2719,397 @@ index b8bb6ea..6aa697b 100644
              else {
                  let required = dm_graphics_requirements(Bundle.main.resourceURL!) ?? [:]
                  var lastProgress = Date.distantPast
+@@ -270,7 +305,7 @@ public func dmShowLauncher(_ viewController: UnsafeMutableRawPointer, _ done: @c
+     let settings = data.flatMap { try? JSONDecoder().decode(SettingsFile.self, from: $0) }?.settings ?? []
+     let model = LauncherModel(settings)
+     sessionLauncherModel = model
+-    if ProcessInfo.processInfo.environment["DM_LAUNCHER"] == "0" && dm_startup_rom_error() == nil && dm_startup_graphics_error() == nil {
++    if ProcessInfo.processInfo.environment["DM_LAUNCHER"] == "0" && dm_startup_rom_error() == nil && dm_startup_graphics_error() == nil && dm_startup_save_error() == nil {
+         fputs("launcher: off (DM_LAUNCHER=0)\n", stderr); model.applySaved(); return false
+     }
+     let parent = Unmanaged<UIViewController>.fromOpaque(viewController).takeUnretainedValue()
+diff --git a/dm/ios/Sources/LauncherRow.swift b/dm/ios/Sources/LauncherRow.swift
+index 31c8cb6..57a1dc7 100644
+--- a/dm/ios/Sources/LauncherRow.swift
++++ b/dm/ios/Sources/LauncherRow.swift
+@@ -132,7 +132,7 @@ struct LauncherDashboard: View {
+                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(.secondary.opacity(0.4), lineWidth: 1))
+                             .accessibilityIdentifier("startup.botw.creator")
+                         }
+-                        playButton.disabled(importBusy || checkingResources || !romReady || !shadersReady)
++                        playButton.disabled(importBusy || checkingResources || model.saveOperationBusy || model.saveSelectionPending || !romReady || !shadersReady)
+                         HStack(spacing: 8) {
+                             if let onImportROM {
+                                 if romReady {
+@@ -264,7 +264,7 @@ struct LauncherSettingsPage: View {
+     private var sections: [String] {
+         var result = m.sections.filter { !LauncherModel.isTouchSection($0) }
+         if m.touchStickResponse != nil { result.insert("Touch", at: min(2, result.count)) }
+-        result.append("Cloud saves")
++        result.append("Saves")
+         return result
+     }
+ 
+@@ -329,29 +329,32 @@ struct LauncherSettingsPage: View {
+                             .frame(width: min(220, max(140, geometry.size.width * 0.24)))
+                             .accessibilityIdentifier("settings.sections")
+                         Divider()
+-                        Form {
+-                            if selection == "Touch" {
+-                                BotwTouchSettingsMenu(m: m) { touchPage = $0 }
+-                            } else if selection == "Cloud saves" {
+-                                CloudSavesSection().disabled(m.isRunning)
+-                                if m.isRunning { Text("Applies next time you start the game.").font(.footnote).foregroundStyle(.secondary) }
++                        Group {
++                            if selection == "Saves" {
++                                SaveManagementPage(launcher: m)
+                             } else {
+-                                Section(LocalizedStringKey(selection)) {
+-                                    ForEach(m.rows(in: selection)) { SettingRow(s: $0, m: m) }
+-                                    #if os(macOS)
+-                                    if selection == "Game" && ProcessInfo.processInfo.environment["DM_TOUCH_PREVIEW"] != "1" {
+-                                        Toggle("Show this window at launch", isOn: $showLauncherAtLaunch).toggleStyle(.checkbox)
++                                Form {
++                                    if selection == "Touch" {
++                                        BotwTouchSettingsMenu(m: m) { touchPage = $0 }
++                                    } else {
++                                        Section(LocalizedStringKey(selection)) {
++                                            ForEach(m.rows(in: selection)) { SettingRow(s: $0, m: m) }
++                                            #if os(macOS)
++                                            if selection == "Game" && ProcessInfo.processInfo.environment["DM_TOUCH_PREVIEW"] != "1" {
++                                                Toggle("Show this window at launch", isOn: $showLauncherAtLaunch).toggleStyle(.checkbox)
++                                            }
++                                            #endif
++                                        }
++                                    }
++                                    if selection != "Touch" {
++                                        Section {
++                                            Button("Reset to tested defaults") { m.reset() }.disabled(!m.changed)
++                                        }
+                                     }
+-                                    #endif
+-                                }
+-                            }
+-                            if selection != "Touch" {
+-                                Section {
+-                                    Button("Reset to tested defaults") { m.reset() }.disabled(!m.changed)
+                                 }
++                                .formStyle(.grouped)
+                             }
+                         }
+-                        .formStyle(.grouped)
+                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                         .accessibilityIdentifier("settings.options")
+                     }
+diff --git a/dm/ios/Sources/LauncherSettings.swift b/dm/ios/Sources/LauncherSettings.swift
+index 65fb531..cc7c459 100644
+--- a/dm/ios/Sources/LauncherSettings.swift
++++ b/dm/ios/Sources/LauncherSettings.swift
+@@ -87,6 +87,9 @@ final class LauncherModel: ObservableObject {
+         didSet { if isRunning { applyRuntimeChanges(previous: oldValue) } }
+     }
+     @Published private(set) var isRunning = false
++    @Published var saveOperationBusy = false
++    @Published var saveSelectionPending = false
++    var selectedSave: (root: URL, id: String)?
+     @Published private(set) var deferredSettings: Set<String> = []
+ 
+     private let defaults: UserDefaults
+diff --git a/dm/ios/Sources/en.lproj/Localizable.strings b/dm/ios/Sources/en.lproj/Localizable.strings
+index 6fedbda..9e9d08c 100644
+--- a/dm/ios/Sources/en.lproj/Localizable.strings
++++ b/dm/ios/Sources/en.lproj/Localizable.strings
+@@ -224,3 +224,85 @@
+ "Left-stick parameters" = "Left-stick parameters";
+ "Restore left-stick defaults" = "Restore left-stick defaults";
+ "Applies to BOTW touch movement." = "Applies to BOTW touch movement.";
++
++"Saves" = "Saves";
++"Save settings" = "Save settings";
++"Save list" = "Save list";
++"Import saves" = "Import saves";
++"Show explanation" = "Show explanation";
++"Manage saves" = "Manage saves";
++"Device / OS" = "Device / OS";
++"Importing save…" = "Importing save…";
++"New save" = "New save";
++"Duplicate save" = "Duplicate save";
++"Rename save" = "Rename save";
++"Save name" = "Save name";
++"Copy" = "Copy";
++"A custom save path is active. Manage that folder outside the app." = "A custom save path is active. Manage that folder outside the app.";
++"Close the game to switch or manage saves." = "Close the game to switch or manage saves.";
++"Save management is unavailable for this app." = "Save management is unavailable for this app.";
++"Reading saves…" = "Reading saves…";
++"Import…" = "Import…";
++"Refresh saves" = "Refresh saves";
++"Open saves folder" = "Open saves folder";
++"Add a save folder manually" = "Add a save folder manually";
++"Put your game save files in saves/Your name/save, then tap Refresh saves. No setup file is needed." = "Put your game save files in saves/Your name/save, then tap Refresh saves. No setup file is needed.";
++"Find this app under On My iPhone in Files." = "Find this app under On My iPhone in Files.";
++"Recently deleted" = "Recently deleted";
++"Restore" = "Restore";
++"Delete save?" = "Delete save?";
++"Delete" = "Delete";
++"You can restore it from Recently deleted. Its cloud copy is kept." = "You can restore it from Recently deleted. Its cloud copy is kept.";
++"Rename…" = "Rename…";
++"Duplicate…" = "Duplicate…";
++"Export…" = "Export…";
++"Delete…" = "Delete…";
++"Save actions" = "Save actions";
++"Current save" = "Current save";
++"Downloads when you play" = "Downloads when you play";
++"No saved progress yet" = "No saved progress yet";
++"Master Mode" = "Master Mode";
++"Choose a save to continue. Your progress has been kept." = "Choose a save to continue. Your progress has been kept.";
++"Cannot read this save. Choose a .dmsync, ZIP, 7z or RAR file." = "Cannot read this save. Choose a .dmsync, ZIP, 7z or RAR file.";
++"Password-protected saves must be extracted before importing." = "Password-protected saves must be extracted before importing.";
++"Split archives must be extracted before importing." = "Split archives must be extracted before importing.";
++"The compressed save is damaged, encrypted or incomplete. Extract password-protected and split archives first." = "The compressed save is damaged, encrypted or incomplete. Extract password-protected and split archives first.";
++"The compressed save is damaged or incomplete. Password-protected and split archives must be extracted first." = "The compressed save is damaged or incomplete. Password-protected and split archives must be extracted first.";
++"The archive contains several save folders. Keep one save per archive." = "The archive contains several save folders. Keep one save per archive.";
++"Exporting save…" = "Exporting save\U2026";
++"The save's file-name metadata is invalid." = "The save's file-name metadata is invalid.";
++"Cannot restore the save's original file names." = "Cannot restore the save's original file names.";
++"Cannot read the save's original file names." = "Cannot read the save's original file names.";
++"Cannot read the committed save for export." = "Cannot read the committed save for export.";
++"Cannot create the ZIP save archive." = "Cannot create the ZIP save archive.";
++"Cannot write the ZIP save archive." = "Cannot write the ZIP save archive.";
++"The save's file-name metadata is too large for ZIP export. Export as .dmsync instead." = "The save's file-name metadata is too large for ZIP export. Export as .dmsync instead.";
++"This save exceeds ZIP import limits. Export as .dmsync instead." = "This save exceeds ZIP import limits. Export as .dmsync instead.";
++"A save file name is not valid UTF-8." = "A save file name is not valid UTF-8.";
++"Cannot open the compressed save." = "Cannot open the compressed save.";
++"Export saves…" = "Export saves\U2026";
++"Export saves" = "Export saves";
++"Export" = "Export";
++"Imported %d saves." = "Imported %d saves.";
++"Selected: %d" = "Selected: %d";
++"Select all saves" = "Select all saves";
++"Choose the save folder" = "Choose the save folder";
++"Use the files inside" = "Use the files inside";
++"Keep the outer folder" = "Keep the outer folder";
++"The archive contains one folder. Choose which layout matches your game save." = "The archive contains one folder. Choose which layout matches your game save.";
++"The interrupted import has invalid metadata. Its data has been kept." = "The interrupted import has invalid metadata. Its data has been kept.";
++"An interrupted import cannot be completed without replacing a save. Its data has been kept." = "An interrupted import cannot be completed without replacing a save. Its data has been kept.";
++"Cannot copy the save files." = "Cannot copy the save files.";
++"Cannot preserve the save's file metadata." = "Cannot preserve the save's file metadata.";
++"The save metadata exceeds ZIP limits." = "The save metadata exceeds ZIP limits.";
++"Choose between 1 and 1000 saves." = "Choose between 1 and 1000 saves.";
++"Choose between 1 and 1000 save files or folders." = "Choose between 1 and 1000 save files or folders.";
++"Choose valid save file paths." = "Choose valid save file paths.";
++"No saves were found in the selected files." = "No saves were found in the selected files.";
++"The save archive has too many enclosing folders." = "The save archive has too many enclosing folders.";
++"The save library manifest is invalid or incomplete." = "The save library manifest is invalid or incomplete.";
++"The save library belongs to a different game." = "The save library belongs to a different game.";
++"The archive mixes save folders with other folders. Import those folders separately." = "The archive mixes save folders with other folders. Import those folders separately.";
++"Choose valid saves to export." = "Choose valid saves to export.";
++"Choose a new ZIP file outside the managed saves directory." = "Choose a new ZIP file outside the managed saves directory.";
++"Importing will not delete your current save." = "Importing will not delete your current save.";
+diff --git a/dm/ios/Sources/front_ios.m b/dm/ios/Sources/front_ios.m
+index e74a5c0..7a3b42f 100644
+--- a/dm/ios/Sources/front_ios.m
++++ b/dm/ios/Sources/front_ios.m
+@@ -14,7 +14,6 @@
+ #include "save_sync.h"
+ #include "botw_touch_layout.h"
+ #include "framegen_policy.h"
+-#import "CloudSaves.h"
+ #import "GameFiles.h"
+ 
+ UIView *dm_gamepad_view(CGRect frame);
+@@ -159,7 +158,6 @@ static void game_settings_done(void) { dm_gamepad_settings_done(); }
+ - (void)startGame {
+     if (self.game) return;
+     if (!front_ios_prepare_game()) { [self showLauncher]; return; }
+-    dm_cloud_saves_env();   // DM_SAVE_SYNC from the launcher's Cloud saves pick, before the game's first save mount reads it (CloudSaves.m, save_sync.h)
+     front_hud_env();   // Apply the launcher's choice before the game device check; Info.plist loads HUD support before SwiftUI can initialize Metal.
+     const char *dev = front_ios_device_check();   // Check the game GPU after applying the launcher's HUD setting.
+     if (dev) { [self showHint:[NSString stringWithFormat:@"This device is not supported.\n%s", dev]]; return; }   // the host does not start
+diff --git a/dm/ios/Sources/main.m b/dm/ios/Sources/main.m
+index 747f5a8..ad8e022 100644
+--- a/dm/ios/Sources/main.m
++++ b/dm/ios/Sources/main.m
+@@ -11,6 +11,8 @@
+ #include "game_profile.h"   // game profile constants (the RomFS marker path)
+ #include "front.h"
+ #include "romfs_image.h"
++#include "save_manager.h"
++#import "CloudSaves.h"
+ #include "romfs_identity.h"
+ #include "aoc_files.h"
+ #import "GameFiles.h"
+@@ -133,6 +135,8 @@ static void aoc_locate(void) {
+ }
+ 
+ static void romfs_identity_report(NSString *doc);
++static char g_save_error[2048];
++static int g_save_lock = -1;
+ int front_ios_prepare_game(void) {
+     if (g_boot_ok) return 1;
+     NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+@@ -160,6 +164,18 @@ int front_ios_prepare_game(void) {
+         }
+     }   // an explicit different DM_AOC_DIR, including empty, remains authoritative
+     aoc_locate();   // explicit selection, combined image and imported DLC precede the standalone Documents/bundled fallback
++    dm_cloud_saves_env();
++    if (!getenv("DM_SAVE")) {
++        char save[PATH_MAX];
++        const char *root = getenv("DM_SAVES_ROOT") ?: doc.fileSystemRepresentation;
++        if (dm_saves_prepare(root, DM_GAME_ID, save, sizeof save, &g_save_lock, g_save_error, sizeof g_save_error)) {
++            fprintf(stderr, "[RED] boot: %s\n", g_save_error);
++            return 0;
++        }
++        setenv("DM_SAVE", save, 1);
++        setenv("DM_SAVES_MANAGED", "1", 1);
++    }
++    g_save_error[0] = 0;
+     dm_host_preload_start(g_argc, g_argv);
+     g_boot_ok = 1;
+     return 1;
+@@ -191,6 +207,7 @@ NSString *dm_startup_graphics_error(void) {
+     NSString *doc=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES)[0];
+     return dm_graphics_status([NSURL fileURLWithPath:doc isDirectory:YES],NSBundle.mainBundle.resourceURL);
+ }
++NSString *dm_startup_save_error(void) { return g_save_error[0] ? @(g_save_error) : nil; }
+ BOOL dm_startup_prepare(void) { return front_ios_prepare_game() != 0; }
+ // Check after the launcher applies its HUD setting: Metal reads MTL_HUD_ENABLED at the first device creation (#840).
+ // GPUs without native BC support use the renderer's capability-selected decoding path.
+@@ -216,7 +233,7 @@ static int boot_env(void) {
+     NSFileManager *fm = NSFileManager.defaultManager;
+     NSString *doc = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES)[0];
+     NSString *res = NSBundle.mainBundle.resourcePath;
+-    for (NSString *d in @[@"save", @"temp"]) [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
++    for (NSString *d in @[@"temp"]) [fm createDirectoryAtPath:[doc stringByAppendingPathComponent:d] withIntermediateDirectories:YES attributes:nil error:nil];
+     // Keep game files and scratch data out of device backups (Documents is backed up by default; a RomFS placed there is many GB). Saves, logs and the pipeline list stay in the backup
+     for (NSString *d in [@[@"romfs", @"aoc", @"game-data", @"temp"] arrayByAddingObjectsFromArray:[romfs_document_images(doc) valueForKey:@"lastPathComponent"]]) {
+         NSURL *u = [NSURL fileURLWithPath:[doc stringByAppendingPathComponent:d]]; NSError *e = nil;
+@@ -261,7 +278,6 @@ static int boot_env(void) {
+     NSString *lang = [NSBundle.mainBundle objectForInfoDictionaryKey:@"DMLanguage"];
+     if (!getenv("DM_LANG") && [lang isKindOfClass:NSString.class] && lang.length) setenv("DM_LANG", lang.UTF8String, 0);
+     fprintf(stderr, "boot: game language %s\n", getenv("DM_LANG") ?: "en-US");
+-    setenv("DM_SAVE", [doc stringByAppendingPathComponent:@"save"].fileSystemRepresentation, 0);
+     setenv("DM_TEMP", [doc stringByAppendingPathComponent:@"temp"].fileSystemRepresentation, 0);
+     NSString *dm = [res stringByAppendingPathComponent:@"dm"];
+     setenv("DM_NVN_SHMAP", [dm stringByAppendingPathComponent:@"shader_map.tsv"].fileSystemRepresentation, 0);
+diff --git a/dm/ios/Sources/zh-Hans.lproj/Localizable.strings b/dm/ios/Sources/zh-Hans.lproj/Localizable.strings
+index c6d20a6..077e89d 100644
+--- a/dm/ios/Sources/zh-Hans.lproj/Localizable.strings
++++ b/dm/ios/Sources/zh-Hans.lproj/Localizable.strings
+@@ -224,3 +224,92 @@
+ "Left-stick parameters" = "左摇杆参数";
+ "Restore left-stick defaults" = "恢复左摇杆默认参数";
+ "Applies to BOTW touch movement." = "仅用于旷野之息的触控移动。";
++
++"Saves" = "\U5b58\U6863";
++"Save settings" = "\U5b58\U6863\U8bbe\U7f6e";
++"Save list" = "\U5b58\U6863\U5217\U8868";
++"Import saves" = "\U5bfc\U5165\U5b58\U6863";
++"Show explanation" = "\U67e5\U770b\U8bf4\U660e";
++"Manage saves" = "\U5b58\U6863\U7ba1\U7406";
++"Device / OS" = "\U8bbe\U5907\U4e0e\U7cfb\U7edf";
++"Importing save…" = "\U6b63\U5728\U5bfc\U5165\U5b58\U6863\U2026";
++"New save" = "\U65b0\U5efa\U5b58\U6863";
++"Duplicate save" = "\U590d\U5236\U5b58\U6863";
++"Rename save" = "\U91cd\U547d\U540d\U5b58\U6863";
++"Save name" = "\U5b58\U6863\U540d\U79f0";
++"Copy" = "\U526f\U672c";
++"A custom save path is active. Manage that folder outside the app." = "\U5f53\U524d\U4f7f\U7528\U81ea\U5b9a\U4e49\U5b58\U6863\U8def\U5f84\Uff0c\U8bf7\U5728\U5e94\U7528\U5916\U7ba1\U7406\U8be5\U6587\U4ef6\U5939\U3002";
++"Close the game to switch or manage saves." = "\U8bf7\U5148\U9000\U51fa\U6e38\U620f\Uff0c\U518d\U5207\U6362\U6216\U7ba1\U7406\U5b58\U6863\U3002";
++"Save management is unavailable for this app." = "\U6b64\U5e94\U7528\U6682\U65f6\U65e0\U6cd5\U7ba1\U7406\U5b58\U6863\U3002";
++"Reading saves…" = "\U6b63\U5728\U8bfb\U53d6\U5b58\U6863\U2026";
++"Import…" = "\U5bfc\U5165\U2026";
++"Refresh saves" = "\U5237\U65b0\U5b58\U6863";
++"Open saves folder" = "\U6253\U5f00\U5b58\U6863\U6587\U4ef6\U5939";
++"Add a save folder manually" = "\U624b\U52a8\U6dfb\U52a0\U5b58\U6863\U6587\U4ef6\U5939";
++"Put your game save files in saves/Your name/save, then tap Refresh saves. No setup file is needed." = "\U5c06\U6e38\U620f\U5b58\U6863\U6587\U4ef6\U653e\U5165 saves/\U81ea\U5b9a\U4e49\U540d\U79f0/save\Uff0c\U518d\U70b9\U51fb\U201c\U5237\U65b0\U5b58\U6863\U201d\U3002\U65e0\U9700\U914d\U7f6e\U6587\U4ef6\U3002";
++"Find this app under On My iPhone in Files." = "\U5728\U201c\U6587\U4ef6\U201d\U5e94\U7528\U7684\U201c\U6211\U7684 iPhone\U201d\U4e2d\U627e\U5230\U672c\U5e94\U7528\U3002";
++"Recently deleted" = "\U6700\U8fd1\U5220\U9664";
++"Restore" = "\U6062\U590d";
++"Delete save?" = "\U5220\U9664\U8fd9\U4e2a\U5b58\U6863\Uff1f";
++"Delete" = "\U5220\U9664";
++"You can restore it from Recently deleted. Its cloud copy is kept." = "\U53ef\U4ece\U201c\U6700\U8fd1\U5220\U9664\U201d\U6062\U590d\U3002\U4e91\U7aef\U526f\U672c\U4f1a\U4fdd\U7559\U3002";
++"Rename…" = "\U91cd\U547d\U540d\U2026";
++"Duplicate…" = "\U590d\U5236\U2026";
++"Export…" = "\U5bfc\U51fa\U2026";
++"Delete…" = "\U5220\U9664\U2026";
++"Save actions" = "\U5b58\U6863\U64cd\U4f5c";
++"Current save" = "\U5f53\U524d\U5b58\U6863";
++"Downloads when you play" = "\U5f00\U59cb\U6e38\U620f\U65f6\U4e0b\U8f7d";
++"No saved progress yet" = "\U5c1a\U65e0\U6e38\U620f\U8fdb\U5ea6";
++"Master Mode" = "\U5927\U5e08\U6a21\U5f0f";
++"Choose a save to continue. Your progress has been kept." = "\U8bf7\U9009\U62e9\U8981\U7ee7\U7eed\U4f7f\U7528\U7684\U5b58\U6863\Uff0c\U5df2\U6709\U8fdb\U5ea6\U5df2\U4fdd\U7559\U3002";
++"Cannot read this save. Choose a .dmsync, ZIP, 7z or RAR file." = "\U65e0\U6cd5\U8bfb\U53d6\U6b64\U5b58\U6863\U3002\U8bf7\U9009\U62e9 .dmsync\U3001ZIP\U30017z \U6216 RAR \U6587\U4ef6\U3002";
++"Password-protected saves must be extracted before importing." = "\U52a0\U5bc6\U5b58\U6863\U6682\U4e0d\U652f\U6301\U76f4\U63a5\U5bfc\U5165\Uff0c\U8bf7\U5148\U89e3\U538b\U3002";
++"Split archives must be extracted before importing." = "\U5206\U5377\U538b\U7f29\U5305\U6682\U4e0d\U652f\U6301\U76f4\U63a5\U5bfc\U5165\Uff0c\U8bf7\U5148\U5408\U5e76\U89e3\U538b\U3002";
++"The compressed save is damaged, encrypted or incomplete. Extract password-protected and split archives first." = "\U538b\U7f29\U5305\U5df2\U635f\U574f\U3001\U5df2\U52a0\U5bc6\U6216\U4e0d\U5b8c\U6574\U3002\U5bc6\U7801\U5305\U548c\U5206\U5377\U5305\U8bf7\U5148\U89e3\U538b\U3002";
++"The compressed save is damaged or incomplete. Password-protected and split archives must be extracted first." = "\U538b\U7f29\U5305\U5df2\U635f\U574f\U6216\U4e0d\U5b8c\U6574\U3002\U5bc6\U7801\U5305\U548c\U5206\U5377\U5305\U8bf7\U5148\U89e3\U538b\U3002";
++"The archive contains several save folders. Keep one save per archive." = "\U538b\U7f29\U5305\U5185\U5305\U542b\U591a\U5957\U6216\U591a\U5c42\U5b58\U6863\Uff0c\U8bf7\U6bcf\U6b21\U4ec5\U5bfc\U5165\U4e00\U5957\U5b58\U6863\U3002";
++"Exporting save…" = "\U6b63\U5728\U5bfc\U51fa\U5b58\U6863\U2026";
++"The save's file-name metadata is invalid." = "\U5b58\U6863\U7684\U6587\U4ef6\U540d\U4fe1\U606f\U65e0\U6548\U3002";
++"Cannot restore the save's original file names." = "\U65e0\U6cd5\U6062\U590d\U5b58\U6863\U7684\U539f\U59cb\U6587\U4ef6\U540d\U3002";
++"Cannot read the save's original file names." = "\U65e0\U6cd5\U8bfb\U53d6\U5b58\U6863\U7684\U539f\U59cb\U6587\U4ef6\U540d\U3002";
++"Cannot read the committed save for export." = "\U65e0\U6cd5\U8bfb\U53d6\U8981\U5bfc\U51fa\U7684\U5b58\U6863\U3002";
++"Cannot create the ZIP save archive." = "\U65e0\U6cd5\U521b\U5efa ZIP \U5b58\U6863\U5305\U3002";
++"Cannot write the ZIP save archive." = "\U65e0\U6cd5\U5199\U5165 ZIP \U5b58\U6863\U5305\U3002";
++"The save's file-name metadata is too large for ZIP export. Export as .dmsync instead." = "\U5b58\U6863\U7684\U6587\U4ef6\U540d\U4fe1\U606f\U8fc7\U5927\Uff0c\U65e0\U6cd5\U5bfc\U51fa\U4e3a ZIP\U3002\U8bf7\U7528\U547d\U4ee4\U884c\U5bfc\U51fa\U4e3a .dmsync\U3002";
++"This save exceeds ZIP import limits. Export as .dmsync instead." = "\U5b58\U6863\U8d85\U51fa ZIP \U5bfc\U5165\U9650\U5236\U3002\U8bf7\U7528\U547d\U4ee4\U884c\U5bfc\U51fa\U4e3a .dmsync\U3002";
++"A save file name is not valid UTF-8." = "\U5b58\U6863\U4e2d\U6709\U6587\U4ef6\U540d\U4e0d\U662f\U6709\U6548\U7684 UTF-8\U3002";
++"Cannot open the compressed save." = "\U65e0\U6cd5\U6253\U5f00\U538b\U7f29\U5b58\U6863\U3002";
++"Export saves…" = "\U6279\U91cf\U5bfc\U51fa\U2026";
++"Export saves" = "\U5bfc\U51fa\U5b58\U6863";
++"Export" = "\U5bfc\U51fa";
++"Imported %d saves." = "\U5df2\U5bfc\U5165 %d \U4efd\U5b58\U6863\U3002";
++"Selected: %d" = "\U5df2\U9009\U62e9\Uff1a%d";
++"Select all saves" = "\U5168\U9009\U5b58\U6863";
++"Choose the save folder" = "\U9009\U62e9\U5b58\U6863\U76ee\U5f55";
++"Use the files inside" = "\U53bb\U6389\U5916\U5c42\U6587\U4ef6\U5939";
++"Keep the outer folder" = "\U4fdd\U7559\U5916\U5c42\U6587\U4ef6\U5939";
++"The archive contains one folder. Choose which layout matches your game save." = "\U538b\U7f29\U5305\U5185\U53ea\U6709\U4e00\U4e2a\U6587\U4ef6\U5939\U3002\U8bf7\U6839\U636e\U4e0b\U65b9\U771f\U5b9e\U6587\U4ef6\U540d\Uff0c\U9009\U62e9\U5e94\U4fdd\U7559\U54ea\U4e00\U5c42\U3002";
++"The interrupted import has invalid metadata. Its data has been kept." = "\U672a\U5b8c\U6210\U7684\U5bfc\U5165\U4fe1\U606f\U5df2\U635f\U574f\Uff0c\U76f8\U5173\U6570\U636e\U5df2\U4fdd\U7559\U3002";
++"An interrupted import cannot be completed without replacing a save. Its data has been kept." = "\U672a\U5b8c\U6210\U7684\U5bfc\U5165\U4e0e\U5df2\U6709\U5b58\U6863\U51b2\U7a81\Uff0c\U76f8\U5173\U6570\U636e\U5df2\U4fdd\U7559\U3002";
++"Cannot copy the save files." = "\U65e0\U6cd5\U590d\U5236\U5b58\U6863\U6587\U4ef6\U3002";
++"Cannot preserve the save's file metadata." = "\U65e0\U6cd5\U4fdd\U7559\U5b58\U6863\U6587\U4ef6\U4fe1\U606f\U3002";
++"The save metadata exceeds ZIP limits." = "\U5b58\U6863\U4fe1\U606f\U8d85\U51fa ZIP \U5bfc\U51fa\U9650\U5236\U3002";
++"Choose between 1 and 1000 saves." = "\U8bf7\U9009\U62e9 1 \U81f3 1000 \U4efd\U5b58\U6863\U3002";
++"Choose between 1 and 1000 save files or folders." = "\U8bf7\U9009\U62e9 1 \U81f3 1000 \U4e2a\U5b58\U6863\U6587\U4ef6\U6216\U6587\U4ef6\U5939\U3002";
++"Choose valid save file paths." = "\U8bf7\U9009\U62e9\U6709\U6548\U7684\U5b58\U6863\U6587\U4ef6\U8def\U5f84\U3002";
++"No saves were found in the selected files." = "\U6240\U9009\U6587\U4ef6\U4e2d\U6ca1\U6709\U627e\U5230\U5b58\U6863\U3002";
++"The save archive has too many enclosing folders." = "\U538b\U7f29\U5305\U5185\U7684\U6587\U4ef6\U5939\U5c42\U6570\U8fc7\U591a\U3002";
++"The save library manifest is invalid or incomplete." = "\U591a\U5b58\U6863\U5305\U7684\U76ee\U5f55\U4fe1\U606f\U65e0\U6548\U6216\U4e0d\U5b8c\U6574\U3002";
++"The save library belongs to a different game." = "\U6b64\U591a\U5b58\U6863\U5305\U5c5e\U4e8e\U5176\U4ed6\U6e38\U620f\U3002";
++"The archive mixes save folders with other folders. Import those folders separately." = "\U538b\U7f29\U5305\U4e2d\U540c\U65f6\U6709\U5b58\U6863\U76ee\U5f55\U548c\U5176\U4ed6\U76ee\U5f55\Uff0c\U8bf7\U5206\U522b\U5bfc\U5165\U3002";
++"Choose valid saves to export." = "\U8bf7\U9009\U62e9\U6709\U6548\U7684\U5b58\U6863\U8fdb\U884c\U5bfc\U51fa\U3002";
++"Choose a new ZIP file outside the managed saves directory." = "\U8bf7\U5728\U5b58\U6863\U7ba1\U7406\U76ee\U5f55\U4e4b\U5916\U9009\U62e9\U4e00\U4e2a\U65b0\U7684 ZIP \U6587\U4ef6\U3002";
++"Importing will not delete your current save." = "\U5bfc\U5165\U4e0d\U4f1a\U5220\U9664\U5f53\U524d\U5b58\U6863";
++"Cannot start the game" = "\U65e0\U6cd5\U542f\U52a8\U6e38\U620f";
++"Put each save folder in saves/Your name, then tap Refresh saves. Recognized game folders are organized automatically; the original folder is kept." = "\U5c06\U6bcf\U4e2a\U5b58\U6863\U6587\U4ef6\U5939\U653e\U5165 saves/\U5b58\U6863\U540d\Uff0c\U7136\U540e\U70b9\U51fb\U5237\U65b0\U5b58\U6863\U3002\U53ef\U8bc6\U522b\U7684\U6e38\U620f\U6587\U4ef6\U5939\U4f1a\U81ea\U52a8\U6574\U7406\Uff0c\U539f\U6587\U4ef6\U5939\U4f1a\U4fdd\U7559\U3002";
++"This folder does not contain one game save root. Import the folder containing its numbered progress folders." = "\U6b64\U6587\U4ef6\U5939\U672a\U5305\U542b\U552f\U4e00\U7684\U6e38\U620f\U5b58\U6863\U6839\U76ee\U5f55\U3002\U8bf7\U5bfc\U5165\U5305\U542b\U6570\U5b57\U7f16\U53f7\U8fdb\U5ea6\U6587\U4ef6\U5939\U7684\U76ee\U5f55\U3002";
++"The game save is inside extra folders. Import the folder containing its numbered progress folders." = "\U6e38\U620f\U5b58\U6863\U4f4d\U4e8e\U591a\U4f59\U7684\U5916\U5c42\U6587\U4ef6\U5939\U4e2d\U3002\U8bf7\U5bfc\U5165\U5305\U542b\U6570\U5b57\U7f16\U53f7\U8fdb\U5ea6\U6587\U4ef6\U5939\U7684\U76ee\U5f55\U3002";
++"Cannot normalize the imported save folder. The original save has been kept." = "\U65e0\U6cd5\U6574\U7406\U5bfc\U5165\U7684\U5b58\U6863\U6587\U4ef6\U5939\U3002\U539f\U5b58\U6863\U5df2\U4fdd\U7559\U3002";
++"The selected save changed. Reopen the save list and select it again." = "\U6240\U9009\U5b58\U6863\U5df2\U66f4\U6539\U3002\U8bf7\U91cd\U65b0\U6253\U5f00\U5b58\U6863\U5217\U8868\U5e76\U518d\U6b21\U9009\U62e9\U3002";
++"The selected save changed before mounting; refusing to load another save." = "\U6302\U8f7d\U524d\U6240\U9009\U5b58\U6863\U5df2\U66f4\U6539\Uff0c\U5df2\U963b\U6b62\U52a0\U8f7d\U5176\U4ed6\U5b58\U6863\U3002";
+diff --git a/dm/ios/tests/build_launcher_harness.sh b/dm/ios/tests/build_launcher_harness.sh
+index 623f28f..410155d 100644
+--- a/dm/ios/tests/build_launcher_harness.sh
++++ b/dm/ios/tests/build_launcher_harness.sh
+@@ -38,11 +38,15 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -isysroo
+     -I "$ROOT/dm/ios/Sources" -I "$ROOT/dm/host" -c "$ROOT/dm/ios/tests/launcher_resource_harness.m" -o "$WORK/resources.o"
+ xcrun --sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -isysroot "$SDK" -fobjc-arc \
+     -c "$ROOT/dm/ios/Sources/CloudSaves.m" -o "$WORK/CloudSaves.o"
++for source in save_manager.m save_sync.c; do
++    xcrun --sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -isysroot "$SDK" -fobjc-arc \
++        -Wno-deprecated-declarations -c "$ROOT/dm/host/$source" -o "$WORK/$source.o"
++done
+ xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios26.0-simulator \
+     -sdk "$SDK" -I "$ROOT/dm/host" -module-cache-path "$WORK/module-cache" -o "$APP/BOTWLauncherTest" \
+     -import-objc-header "$ROOT/dm/ios/Sources/DmIOS-Bridging-Header.h" "$WORK/CloudSaves.o" \
+-    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" -larchive \
+-    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
++    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" "$WORK/save_manager.m.o" "$WORK/save_sync.c.o" -larchive \
++    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/Sources/SaveManagement.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
+ plutil -lint "$APP/Info.plist"
+ codesign --force --sign - "$APP"
+ echo "Simulator app: $APP"
 diff --git a/dm/ios/tests/ios_look_harness.m b/dm/ios/tests/ios_look_harness.m
 index 92aec85..73104da 100644
 --- a/dm/ios/tests/ios_look_harness.m
@@ -2727,8 +3399,74 @@ index 92aec85..73104da 100644
      test_cancel_and_modes(view);
      reset_look(); g_look_enabled = YES;
      [view setFull:YES];
+diff --git a/dm/ios/tests/launcher_resource_harness.m b/dm/ios/tests/launcher_resource_harness.m
+index ef84107..c84c009 100644
+--- a/dm/ios/tests/launcher_resource_harness.m
++++ b/dm/ios/tests/launcher_resource_harness.m
+@@ -23,6 +23,8 @@ NSString *dm_startup_graphics_error(void) {
+     return dm_graphics_status(doc,NSBundle.mainBundle.resourceURL);
+ }
+ int dm_startup_dlc_count(void) { return 2; }
++NSString *dm_startup_save_error(void) { return nil; }
++
+ BOOL dm_startup_prepare(void) {
+     NSURL *doc=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask][0];
+     return !dm_startup_rom_error() && dm_graphics_configure(doc,NSBundle.mainBundle.resourceURL,nil);
+diff --git a/dm/ios/tests/test_romfs_startup.py b/dm/ios/tests/test_romfs_startup.py
+index 57db4a3..7b0c74f 100644
+--- a/dm/ios/tests/test_romfs_startup.py
++++ b/dm/ios/tests/test_romfs_startup.py
+@@ -24,6 +24,8 @@ class Startup(unittest.TestCase):
+         locator = main[main.index('static int romfs_image_complete'):main.index('// Boot prerequisites')]
+         source = root / 'locator.m'
+         source.write_text('#import <Foundation/Foundation.h>\n#include <stdio.h>\n#include "romfs_image.h"\n#include "aoc_files.h"\n#include "romfs_identity.h"\n#import "GameFiles.h"\n'
++                          '#include "save_manager.h"\n#define DM_GAME_ID "01007EF00011E000"\n'
++                          'static void dm_cloud_saves_env(void) {}\n'
+                           'static NSString *fixture_doc, *fixture_tmp, *fixture_bundle;\n#define DM_GAME_ROMFS_MARKER "marker"\n'
+                           'static int g_boot_ok, g_argc; static char **g_argv;\n'
+                           'static void dm_host_preload_start(int argc, char **argv) { (void)argc; (void)argv; }\n'
+@@ -39,16 +41,38 @@ class Startup(unittest.TestCase):
+                           '\nstatic void romfs_identity_report(NSString *doc) { (void)doc; }\n'
+                           'int main(int argc, char **argv) { @autoreleasepool { if (argc < 3) return 2;\n'
+                           'fixture_doc = @(argv[1]); fixture_tmp = @(argv[2]); fixture_bundle = argc > 3 ? @(argv[3]) : @"/nonexistent-fixture";\n'
++                          'if (getenv("DM_FIXTURE_MANAGED_SAVE")) unsetenv("DM_SAVE"); else setenv("DM_SAVE", "/fixture-save", 1);\n'
++                          'unsetenv("DM_SAVE_SYNC"); unsetenv("DM_SAVE_EXPECTED");\n'
+                           'unsetenv("DM_ROMFS"); unsetenv("DM_AOC_DIR"); if (argc > 4) setenv("DM_AOC_DIR", argv[4], 1);\n'
+                           'if (getenv("DM_FIXTURE_PREPARE_MISSING") && front_ios_prepare_game()) return 4;\n'
+                           'const char *picked = getenv("DM_FIXTURE_IMPORT_FILE"); if (picked) { NSError *error = nil;\n'
+                           'if (!dm_import_game_image([NSURL fileURLWithPath:@(picked)], [NSURL fileURLWithPath:fixture_doc], &error)) {\n'
+                           'fprintf(stderr, "import failed:%s\\n", error.localizedDescription.UTF8String); return 3; }}\n'
+                           'if (!front_ios_prepare_game()) return 1; puts(getenv("DM_ROMFS"));\n'
++                          'if (getenv("DM_FIXTURE_MANAGED_SAVE")) fprintf(stderr, "fixture save:%s\\n", getenv("DM_SAVE"));\n'
+                           'fprintf(stderr, "fixture aoc:%s\\n", getenv("DM_AOC_DIR") ?: "unset"); return 0; }}\n')
+         cls.locator = root / 'locator'
+         subprocess.run(['clang', '-fobjc-arc', '-Wall', '-Werror', '-I', str(REPO / 'dm/host'), '-I', str(REPO / 'dm/ios/Sources'),
+-                        str(source), str(REPO / 'dm/ios/Sources/GameImageImport.m'), '-framework', 'Foundation', '-o', str(cls.locator)], check=True)
++                        str(source), str(REPO / 'dm/ios/Sources/GameImageImport.m'),
++                        str(REPO / 'dm/host/save_manager.m'), str(REPO / 'dm/host/save_sync.c'),
++                        '-Wno-deprecated-declarations', '-framework', 'Foundation', '-larchive', '-o', str(cls.locator)], check=True)
++
++    def test_startup_migrates_legacy_progress_and_mounts_the_configured_root(self):
++        with tempfile.TemporaryDirectory() as temporary:
++            root = Path(temporary).resolve()
++            doc, tmp, library = root / 'Documents', root / 'temp', root / 'library'
++            (doc / 'romfs').mkdir(parents=True)
++            (doc / 'romfs/marker').touch()
++            tmp.mkdir()
++            legacy = library / 'save/0/game_data.sav'
++            legacy.parent.mkdir(parents=True)
++            legacy.write_bytes(b'legacy progress')
++            env = dict(os.environ, DM_FIXTURE_MANAGED_SAVE="1", DM_SAVES_ROOT=str(library))
++            result = subprocess.run([str(self.locator), str(doc), str(tmp)], env=env, capture_output=True, text=True)
++            mounted = library / 'saves/default/save'
++            self.assertEqual(result.returncode, 0, result.stderr)
++            self.assertIn(f'fixture save:{mounted}\n', result.stderr)
++            self.assertEqual((mounted / '0/game_data.sav').read_bytes(), b'legacy progress')
+ 
+     def test_invalid_image_preserves_working_folder_and_valid_image_replaces_it(self):
+         with tempfile.TemporaryDirectory() as temporary:
 diff --git a/dm/ios/tools/build_ipa.sh b/dm/ios/tools/build_ipa.sh
-index 052686b..ad833f1 100644
+index 052686b..da36fe2 100644
 --- a/dm/ios/tools/build_ipa.sh
 +++ b/dm/ios/tools/build_ipa.sh
 @@ -82,6 +82,10 @@ else [ -n "$V" ] && ls "$MSL_IOS/b-$V" 2> /dev/null | grep -q '_b.metallib$' ||
@@ -2742,6 +3480,14 @@ index 052686b..ad833f1 100644
  if [ "$GAME" = 01007EF00011E000 ]; then
    cp -R "$IOS_SOURCE/Sources/"*.lproj Gen/Localizations/ || die "copy BOTW launcher localizations"
  fi
+@@ -93,6 +97,7 @@ if [ -f "$PATCHED/nro.tsv" ]; then cp "$PATCHED/nro.tsv" Gen/dm/ || die "copy th
+ for artwork in "$GD"/touch_*.png; do
+   if [ -f "$artwork" ]; then cp "$artwork" Gen/dm/ || die "copy touch artwork"; fi
+ done
++python3 "$DM/tools/save_preview.py" "$GAME" "$ROMFS" Gen/dm || die "prepare save preview"
+ if [ "$GFXAPI" = vulkan ] || [ "$GFXAPI" = gl ]; then cp "$GD/shader_map.tsv" "$GD/pso_manifest.tsv" Gen/dm/ || die "copy shader tables"   # empty NVN tables: the NVN layer draws nothing
+ else cp "$GD/shader_map.tsv" "$GD/pso_manifest.tsv" "$GD/c1_full.tsv" Gen/dm/ || die "copy shader tables"
+   if [ -f "$GD/cb_extent.tsv" ]; then cp "$GD/cb_extent.tsv" Gen/dm/ || die "copy cb_extent.tsv"; else t "no $GD/cb_extent.tsv: the host copies whole uniform bindings"; fi
 diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
 index 32c0138..599d27f 100644
 --- a/scripts/build_ipa_from_nsp.py

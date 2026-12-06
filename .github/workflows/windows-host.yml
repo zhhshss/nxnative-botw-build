@@ -121,6 +121,12 @@ jobs:
         env:
           BOTW_CI_STAGE: ${{ runner.temp }}/stage
         run: python3 -m unittest discover -s tests -p test_ipa_ci_stage.py -v
+      - name: Save migration, archive transfer and iOS launcher linkage
+        run: |
+          python3 "$RUNNER_TEMP/stage/dm/tools/tests/test_save_manager.py" -v
+          python3 "$RUNNER_TEMP/stage/dm/ios/tests/test_romfs_startup.py" -v
+          make -C "$RUNNER_TEMP/stage/dm/host/tests" GAME=01007EF00011E000 B="$RUNNER_TEMP/save-sync" save-sync
+          bash "$RUNNER_TEMP/stage/dm/ios/tests/build_launcher_harness.sh" "$RUNNER_TEMP/save-launcher"
       - name: Host and real UIKit handler regressions without game files
         run: python3 scripts/check_touch_controls.py --stage "$RUNNER_TEMP/stage" --output "$RUNNER_TEMP/touch-tests"
       - name: Render backport compilation, concurrency and available GPU regressions

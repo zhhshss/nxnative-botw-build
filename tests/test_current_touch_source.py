@@ -56,6 +56,13 @@ class CurrentTouchSourceTests(unittest.TestCase):
         for record in self.manifest["legacy_files"]:
             self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
 
+    def test_save_library_uses_the_reviewed_snapshot(self):
+        library = self.manifest["save_library"]
+        recorded = json.loads((self.source / "provenance.json").read_text())["save_library"]
+        self.assertEqual(recorded, library)
+        for record in library["files"]:
+            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
+
 
 if __name__ == "__main__":
     unittest.main()
