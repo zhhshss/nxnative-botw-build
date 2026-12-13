@@ -7,6 +7,10 @@ on:
         description: 'Inspect installed Apple toolchains without building or downloading game files'
         type: boolean
         default: false
+      layout_only:
+        description: 'Validate touch-layout persistence and JSON import/export without game files'
+        type: boolean
+        default: false
       checks_only:
         description: 'Run current upstream validation without downloading or building the game'
         type: boolean
@@ -39,11 +43,12 @@ concurrency:
 
 jobs:
   apple-toolchain:
-    if: ${{ inputs.probe_only == true }}
+    if: ${{ inputs.probe_only == true || inputs.layout_only == true }}
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
       - name: Inspect Xcode SDKs and Metal compiler identities
+        if: ${{ inputs.probe_only == true }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -59,8 +64,35 @@ jobs:
               rows.append(row)
           print(json.dumps(rows,indent=2))
           PY
+      - if: ${{ inputs.layout_only == true }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - if: ${{ inputs.layout_only == true }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: devinhurry/nxnative
+          ref: c671dd0b27f4ee4691d26e86dd7ad9de58c9f577
+          path: upstream
+          persist-credentials: false
+      - if: ${{ inputs.layout_only == true }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: xbunax/nxnative
+          ref: d1ba3e97876da86ff616c6d8e8d684b968fb8c5d
+          path: fork
+          persist-credentials: false
+      - name: Prepare the same verified touch source as the IPA
+        if: ${{ inputs.layout_only == true }}
+        run: python3 scripts/prepare_touch_upstream.py --upstream upstream --fork fork --output "$RUNNER_TEMP/stage" --lite
+      - name: Save, copy, rename and transfer touch layouts
+        if: ${{ inputs.layout_only == true }}
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+        run: python3 scripts/check_touch_layouts.py --stage "$RUNNER_TEMP/stage"
+
   checks:
-    if: ${{ inputs.probe_only != true }}
+    if: ${{ inputs.probe_only != true && inputs.layout_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -85,7 +117,7 @@ jobs:
           "$RUNNER_TEMP/tests/zip"
 
   touch-checks:
-    if: ${{ inputs.probe_only != true }}
+    if: ${{ inputs.probe_only != true && inputs.layout_only != true }}
     name: Native aspect, input, and UIKit handler tests
     runs-on: xcode-27
     timeout-minutes: 40
@@ -168,7 +200,7 @@ jobs:
   # The finished IPA needs the owner's game data and a Mac; it runs only when
   # the repository variable BUILD_IPA is true, so ordinary pushes never start it.
   ipa:
-    if: ${{ github.event_name == 'workflow_dispatch' && vars.BUILD_IPA == 'true' && inputs.probe_only != true && inputs.checks_only != true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.BUILD_IPA == 'true' && inputs.probe_only != true && inputs.layout_only != true && inputs.checks_only != true }}
     uses: ./.github/workflows/build-ipa.yml
     with:
       romfs: ${{ inputs.romfs || 'separate' }}
