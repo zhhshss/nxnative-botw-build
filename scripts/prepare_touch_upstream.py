@@ -94,6 +94,8 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
         restore_files(temporary, restored, source.PATCH_ROOT / "legacy-nxrom", legacy)
         save_library = manifest["save_library"]
         restore_files(temporary, save_library["files"], source.PATCH_ROOT / "save-library")
+        touch_library = manifest["touch_library"]
+        restore_files(temporary, touch_library["files"], source.PATCH_ROOT / "touch-library")
         compatibility = apply_compatibility(temporary, engine)
         header = temporary / "dm/gfx/nvn/dmsh_chain.h"
         if f'#define DMSH_CHAIN "{CHAIN}"' not in header.read_text():
@@ -103,7 +105,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
                       "upstream": {"repository": "devinhurry/touch-the-wild", "commit": TOUCH_PIN, "shader_chain": CHAIN},
                       "legacy_data": {"source_commit": LEGACY_PIN, "files": restored, "format": "NXROM001",
                                       "source": "checkout" if legacy is not None else "bundled snapshot"},
-                      "save_library": save_library,
+                      "save_library": save_library, "touch_library": touch_library,
                       "compatibility_patch": compatibility, "copied": copied,
                       "limitations": {"game_data_included": False, "device_tested": False, "shader_binaries_included": False}}
         (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")

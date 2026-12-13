@@ -64,5 +64,15 @@ class CurrentTouchSourceTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
 
 
+    def test_touch_update_retains_exact_bundled_sources_and_original_graphics_chain(self):
+        library = self.manifest["touch_library"]
+        recorded = json.loads((self.source / "provenance.json").read_text())["touch_library"]
+        self.assertEqual(recorded, library)
+        self.assertEqual(library["source_commit"], "ae275e9e054fa90258295a70fed732c6f54fddca")
+        for record in library["files"]:
+            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
+        self.assertIn('#define DMSH_CHAIN "ca8b9c5b4e34"', (self.source / "dm/gfx/nvn/dmsh_chain.h").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()

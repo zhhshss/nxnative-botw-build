@@ -1,8 +1,23 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "b446fb599c808d9edb87575ea3fefd95c3dc3a0ae5f6dfe6d84894bb2b0fd110",
+  "patch_sha256": "6f529aea07c21131e56ac6115031d0b35bfb9ed87dce6263115fa2e777862f03",
   "files": [
+    {
+      "path": "dm/games/01007EF00011E000/patches.py",
+      "before_sha256": "900c24e443208e7cf442bb7aed3a3fadcf1d2b33f7ecf221300ac8bf5f2a131f",
+      "after_sha256": "128d8e5e9671c0cd8aaa771cc4a633e26a0c95e39d87da44ea29bbeb283df673"
+    },
+    {
+      "path": "dm/games/settings.py",
+      "before_sha256": "3711887ffbf679c2a06d6d9d3c2a34955e92b27230b7483605551133f212e381",
+      "after_sha256": "ca660fdb95158d7af453a935df2c4e0b8fb275f7d7c3e8e176d9c4d1daa7a625"
+    },
+    {
+      "path": "dm/games/settings.tsv",
+      "before_sha256": "7ffb21dc0e7e2cd65b7ec919c0f8f12b73adc8642ed563b18907e5923c0d018f",
+      "after_sha256": "ffc8f7e5b805d7cc69f031893ad69341beb73af355497fc8522647107808b629"
+    },
     {
       "path": "dm/gfx/nvn/hle_nvn.c",
       "before_sha256": "6c53455e9cdc4169c00b65aefda5f86d7dade0b4c7c435f4bf22cf2dac5d7e82",
@@ -59,9 +74,89 @@
       "after_sha256": "df22abbb123df1965699d0b2eae5bd89b1681720bfbb7eabfb3325fff2edea4b"
     },
     {
+      "path": "dm/host/botw_stick_settings.h",
+      "before_sha256": "42ae3922f80ac9f1898306ca97dc0a67a89b3b8d4b7f5859abd6a4f7030a1290",
+      "after_sha256": "7f0f1d147665799706c940ad0e73d8f2900d4ffef5944e86ca1b1577180168b7"
+    },
+    {
+      "path": "dm/host/botw_touch_actions.h",
+      "before_sha256": "e7df29f75f9c28910af6b5b4819760bb82fec465aa2587f0bb26f72ef6e47845",
+      "after_sha256": "a6144fa79a2f120b41542ee682e0ddf9a5430f2072757b2431140fca0e35872e"
+    },
+    {
       "path": "dm/host/botw_touch_layout.h",
       "before_sha256": "517376df3b1403b676d250d17d584d3966d5c3b9c83a821a49e5dbdcfd822cc2",
-      "after_sha256": "00d5354ae18bb1c77fdbe43dffb0066bc8ecfe5ee08f1ce7809535d14407b147"
+      "after_sha256": "8a156cdf6b2a81b9bd6dc12eace186d6ffed145d778a7285ac395b5e8b80b892"
+    },
+    {
+      "path": "dm/host/botw_touch_menu.h",
+      "before_sha256": "f8f3bd935323b522f8ad537781c2294de9fe599dfe405baf69ef371444996441",
+      "after_sha256": "853e94f5b0c12da1e6dd0915b766404903c92a1365c07ba884b72accb15de998"
+    },
+    {
+      "path": "dm/host/botw_touch_screens.inc",
+      "before_sha256": "40abb6c6ce0c8e2e9ac547642ece1bb0b265554277105200d4e4db41db3ec02c",
+      "after_sha256": "d4d95529b7ce4efb913716e704d3ea5903f30835463c338a703e998a14eab402"
+    },
+    {
+      "path": "dm/host/botw_touch_style.h",
+      "before_sha256": "e092c97acd0f1a88a3fa527d43d78e8107b0a7167d030c8a18c0d38b91e7dceb",
+      "after_sha256": "d632befcb1acc17eac95615a45b8dee6b6420aeb539e2dac39b44943bfcf25f4"
+    },
+    {
+      "path": "dm/host/dm.h",
+      "before_sha256": "006699a43261a740127b0a5e8a203a024f5f2c270c5d7d779b21844dc5914f78",
+      "after_sha256": "0f66c5d8bebd47b53d1f6b576d370fe474e4c7e44dcf07cea708626ffa26a731"
+    },
+    {
+      "path": "dm/host/front.h",
+      "before_sha256": "d95ac163b90e0636ef8ed5121fda3c6acc30718a02548eaf068661445ab1bd47",
+      "after_sha256": "cb93bfc0ea7f22555d23a0ffca00adaac5306b3ceefa0b2dfbd61878e99d2766"
+    },
+    {
+      "path": "dm/host/hle_aspect.c",
+      "before_sha256": "02aa16b7136c39b4f2dcbcc92caeb846fd12b5f7098eae29d9510b5db4d314c8",
+      "after_sha256": "b779b873f495bd1743bbc800360300797aed97fc97355cd6753d29f6eff2d951"
+    },
+    {
+      "path": "dm/host/hle_botw_touch_actions.c",
+      "before_sha256": "bde10fc2aeddf5092ed13f59d3ff4c50e029c8f71b8310ac1a8235661e75d687",
+      "after_sha256": "10c92af81ed7cdf15e6e9f5a2ca3fd4187f09e2a70054b291ebca3d7bbe16075"
+    },
+    {
+      "path": "dm/host/hle_botw_touch_menu.c",
+      "before_sha256": "5b4945240908a884eff7ebf95af788198efe8cc194050e760c1dee21fdef7f96",
+      "after_sha256": "437b79855dd409b9875b0d898787e27e3a5318b135141eb668110f18adeeb255"
+    },
+    {
+      "path": "dm/host/hle_botw_touchhud.c",
+      "before_sha256": "028e649ef56d86cd57730462dd7488fe73ee12e5388a4a3669f1bb3575afcdb7",
+      "after_sha256": "ffed04c230d4ce296ad003948fd4c883d78f8fb190c81abda5eed28cee9a97da"
+    },
+    {
+      "path": "dm/host/hle_haptics.c",
+      "before_sha256": "9abe7735b5ad742e927cf4cbb4f9cee51d10bdbb506fedf1a51b58a9842ab750",
+      "after_sha256": "039880efac55f384f7427490b921acd120cc6081a8f44fdca140c9bcf018bb1e"
+    },
+    {
+      "path": "dm/host/hle_haptics.h",
+      "before_sha256": "aeef0e901dd6713ba42b333cf61269aeb4ed123b0b1e522b6b4cb22364bdc8f8",
+      "after_sha256": "fd14f67f62164c74679d10cbc1e22dda11875fc2fee35b4b3a8df1be7a6415db"
+    },
+    {
+      "path": "dm/host/hle_hid.c",
+      "before_sha256": "87ad8dab3c58d117bb710aeb00100beb67006b767621da88b959752275078378",
+      "after_sha256": "8a65e73c97299f6c126ff07e2d7ea44ade42fc6a7168b8cf0e586d69b9277e03"
+    },
+    {
+      "path": "dm/host/hle_launcher_settings.c",
+      "before_sha256": "fad87ab253a580da165bfdaed5e2166c653cd19349b5f6d747c74a6265508cae",
+      "after_sha256": "b3723c9d3da29b39a8aba7f916d2db4f38ab14be3d4c81c8ec21753de884a41d"
+    },
+    {
+      "path": "dm/host/hle_look.c",
+      "before_sha256": "95058429384a84886e16e329b3f7957994143c03663d9bf14d96123b2e9dffa2",
+      "after_sha256": "0f83de8f0eec503eacd1685e0c9aa6050856d86bdcb92d03a9d9e4900ad0f154"
     },
     {
       "path": "dm/host/hle_thread.c",
@@ -71,7 +166,7 @@
     {
       "path": "dm/host/module.modulemap",
       "before_sha256": "38850aa259f8c0dd5e8a822dec194834f4f0fe19d7cc4654757c044adff3b3f9",
-      "after_sha256": "ee1512d17d72df1a9ea67e66a870f34ea55bf560ab58a29584729efa7bac2a14"
+      "after_sha256": "65d7d607968871490d85a706d1b7c3ee6719cf39f87d5f111f2029446a70c5b7"
     },
     {
       "path": "dm/host/save_sync.c",
@@ -82,6 +177,51 @@
       "path": "dm/host/save_sync.h",
       "before_sha256": "81881a9402e60956537212e1b2a86f64e54dbc70f7eeaf583861cc9b61902e5e",
       "after_sha256": "5f58c613c1c1c433f9801976ed611e5d5c85a64fe12cb56dde4934531ca3146f"
+    },
+    {
+      "path": "dm/host/tests/t_aspect.c",
+      "before_sha256": "458e4a46e2ebfd7b4c9a7c4badd83c578cc97c41ec09c9702360e96a2c06ed76",
+      "after_sha256": "eecc0ece40022104881b4238da56c8df36cbe4a580d3be34d521c82a7ca98c04"
+    },
+    {
+      "path": "dm/host/tests/t_botw_portrait.c",
+      "before_sha256": "e0b2d62e23b87eca53f53785e4de53915d5717378ce47282b426196076e6f97e",
+      "after_sha256": "40847278e6614e618171f71d5f620e1d9e3a0673f2b21b53e95052f7ffb5ed86"
+    },
+    {
+      "path": "dm/host/tests/t_botw_touch_actions.c",
+      "before_sha256": "8dee787b59f492ef07ee3a65f2a489ac772e5927615516b992f24881d1c7af9c",
+      "after_sha256": "e7bc885cb089a30b4a2916d46b2fd8ba70038483d95b4682be61f96e547b452e"
+    },
+    {
+      "path": "dm/host/tests/t_botw_touch_menu.c",
+      "before_sha256": "61e39b04f2109066fae4071b19f3a7ce175bf7c4faa042ccf6b037f20f24a230",
+      "after_sha256": "61b681a4006bbd5e712a841e4535aba9a8fa7ac8c5528adb6a1c30251d430565"
+    },
+    {
+      "path": "dm/host/tests/t_botw_touchhud.c",
+      "before_sha256": "2d1b893c2f9df1bb554619a9d1cdd9899151f882c3de054ebda7d6b5ef154b80",
+      "after_sha256": "1bf0eb6d5a7e88d323fbfa75344144158675180d566d9be6ffaa5d0bd1b38415"
+    },
+    {
+      "path": "dm/host/tests/t_device_motion.c",
+      "before_sha256": "5733721e1a03bc7120e79f8f8146ece797c750bbed77e1f447092a0d118b047e",
+      "after_sha256": "9fc4671bf648ef772d7625d0c1d80fc3e2a67c636cf7e7a822136fb8cec73fe2"
+    },
+    {
+      "path": "dm/host/tests/t_hid.c",
+      "before_sha256": "e41dd9ac72e86de9eec0c22e59047c0fcb5c5ed8db78c47fc10ffd3f270f1ad8",
+      "after_sha256": "11305a81d2c330106d19b457e42562801366b03f7c4b8949f5593f69ea69fcfe"
+    },
+    {
+      "path": "dm/host/tests/t_launcher_settings.c",
+      "before_sha256": "675dcc1e64dfb2eb73898076f03cfc2001e6c7cd86a22d8c087c235b246cece2",
+      "after_sha256": "3a2ea228bf6efba345dd950ab23485a8952275d99fa591da0d7b7032daa65be8"
+    },
+    {
+      "path": "dm/host/tests/t_look.c",
+      "before_sha256": "aad7bd6dd8b8161cf6ef39650db4bba79cf7285b16397f039121c08bddca799c",
+      "after_sha256": "a7258d9d3676ab46ec7ce0190bb0247382530764f02103368f96857ba6b572b2"
     },
     {
       "path": "dm/host/tests/t_notify_sched.c",
@@ -106,12 +246,27 @@
     {
       "path": "dm/host/tests/t_touchpad_geometry.c",
       "before_sha256": "3eac7cc13fafb1b3e10e620b774b8dbd7592977485576961d233e58c0cde7ab6",
-      "after_sha256": "60dec380d1b280f748534cbba1c6daa1a60c95bd4aeefe3461b942f8dc0c8773"
+      "after_sha256": "948f94f08269ae77c066933fff66ae7239132c2f111d1951eef8463880526e10"
+    },
+    {
+      "path": "dm/host/touchpad_geometry.h",
+      "before_sha256": "f436b0380ddc68345ad7ccd6b8cdd03496d43896b7803f653c89567535955975",
+      "after_sha256": "9fe14d886bbf4916914f730d59f8391e798630c799607a4439f74043c8c85087"
+    },
+    {
+      "path": "dm/ios/Sources/BotwTouchSettings.swift",
+      "before_sha256": "ed96f6ad67e966f042fad049fb23b1d0f7cadc1ea9d6d8b2d833de51be04ed53",
+      "after_sha256": "6dadbc71af70d2a74e57861e72d5825ee167b048fc4bf0f62ce4e9a9625aef44"
     },
     {
       "path": "dm/ios/Sources/DmGamepad.m",
       "before_sha256": "5829b0a14c01e6528fc0d93d86c17eec9b9312065fc3ad3f866511779b714e4e",
-      "after_sha256": "458495355c856de17de397be4247e6188133cdf8f8ef833cc53f15836503dde8"
+      "after_sha256": "f380069b613c41b410bda930dc2d6f7c5c92679b5dbdf2acc18723e8f3065dba"
+    },
+    {
+      "path": "dm/ios/Sources/DmIOS-Bridging-Header.h",
+      "before_sha256": "2fc39cabf963b5ae359c706855ca37d4273befccab1eac4f867558c3bd4e1186",
+      "after_sha256": "106ba01bc123174fc0ff0d6b325ae7a00b78f7872674c6d174f9958a1896f7b1"
     },
     {
       "path": "dm/ios/Sources/GameFiles.h",
@@ -119,64 +274,99 @@
       "after_sha256": "a7ff49e154a2b49d7dd5539722392d6244ddcd8fb048fd7445172c1eaa5b36cd"
     },
     {
+      "path": "dm/ios/Sources/GraphicsPack.h",
+      "before_sha256": "b3aa6545563ab459c721c61496aba43bbb9e3c7fb4d17ebd4894d97f8c87f7fd",
+      "after_sha256": "a1855e58663486beefb9c31858a43b658633d9b0e8e7a43ab68267144fd91214"
+    },
+    {
+      "path": "dm/ios/Sources/GraphicsPack.m",
+      "before_sha256": "cd6bf13fc9be6c4e3db86cf6aa1d62c3d249337771fc32fc6bb38b424ff0da8d",
+      "after_sha256": "7b7b733ac2e063f4cc1b2c924973bfb0ebb2faefa8f75d38b8145f12ffe75a1e"
+    },
+    {
       "path": "dm/ios/Sources/Launcher.swift",
       "before_sha256": "00b9ab6ccf01c55aed5058b678fca84a172a9274176de173087372ad2e1cebab",
-      "after_sha256": "700461b0baaf7029519974df4d6f2e9bc97e08f9daa13eb870020de0aa630fc0"
+      "after_sha256": "76495bc9a589a42c2a37790d845c16014065f24ca27ffe950396225a29792b34"
     },
     {
       "path": "dm/ios/Sources/LauncherRow.swift",
       "before_sha256": "9b88b98029428c9cb2c3c2e7da2a09184c90679226dae1b16532d64647ab44e9",
-      "after_sha256": "55def78d3ea8d1a6f41ad1db3dab4d8bbecb8230718cf3fdd00b53a753c01f05"
+      "after_sha256": "387e7487b3035324355dddea758dfdfeb647205ca6c00d74b65b4a4378fff48d"
     },
     {
       "path": "dm/ios/Sources/LauncherSettings.swift",
       "before_sha256": "ac91ca15b78ce185f8bbb15b4eec8176e6335956d69dc488fb6e95951190f60d",
-      "after_sha256": "8a2ab8566ba3163acfeec1dc73d3cf0b4ae83fcc1de645c24f7e6963ed271d78"
+      "after_sha256": "1127c59211b2c95dfc1e23ff747a398f6f2e848a922445a049572655b786f177"
     },
     {
       "path": "dm/ios/Sources/en.lproj/Localizable.strings",
       "before_sha256": "48a902a16f43e0c2486759506e7995f59bc3fc6b0fd489e13e67ab18b69b68b0",
-      "after_sha256": "127d08657eb5809f900c00a8659c54d7affa3e60e4b105b5959842eced763f45"
+      "after_sha256": "30b3063dd49248935dcddb278d4d14320b6ccea642de080b305bd45f567bb809"
     },
     {
       "path": "dm/ios/Sources/front_ios.m",
       "before_sha256": "d9e07840281ded354ba92425d9296d33947d6f37e2cd6723dad4b6223a890c61",
-      "after_sha256": "fd77e7b73e9ef988a4cae4ae9cef379fe923fca050e1f44f4aa5fa787dc8bd06"
+      "after_sha256": "4fc69a31c718d2f5a9de5b7bd2c83770a128dd5d20ddc0e9b3cc829ec25681a2"
     },
     {
       "path": "dm/ios/Sources/main.m",
       "before_sha256": "51e024c61d4cd61efc827e45e95ff6115bc554feb6abd47859b4b4fdf91ff18e",
-      "after_sha256": "17027bb2d2810b43498115dd4cca5854baa876d48d3430f3f91a47838993833d"
+      "after_sha256": "fd817790deb20980016a9915e1dba00ac35933653bd652fd3d8d13bed8b243df"
     },
     {
       "path": "dm/ios/Sources/zh-Hans.lproj/Localizable.strings",
       "before_sha256": "aeabbd7c53a6673095f96be14dc00992a8c6395d1d5cc18dfd3523bae9bb288e",
-      "after_sha256": "16c08f720580224b3f37a18ce9998ad369f6b97e10f59eb12681bfef49039539"
+      "after_sha256": "2ca04d61489f30b292bd06717f0f8723b1b0295b18ec7691352b8736bb33f8ea"
+    },
+    {
+      "path": "dm/ios/project.yml",
+      "before_sha256": "982b7a443079373d8d1a3f4ff551a38c26e4cb109abc69ca3586051b1264f002",
+      "after_sha256": "e977adcd0b3e116bea8c4538aaee6afa009c434aee96dd7b6e542799f1d92357"
     },
     {
       "path": "dm/ios/tests/build_launcher_harness.sh",
       "before_sha256": "4b61aac254005855ecf779702528053ec4786990f519dabd85b53fbee6f8dd9a",
-      "after_sha256": "295319f1272e19faae91bf6dc4a5258e86c8b0cb498a9e77600a15fb2ef812ad"
+      "after_sha256": "738b2fcdba5ead74b615ab51f047a60fd630d0cc710d2329e1d45967d9aad3cf"
     },
     {
       "path": "dm/ios/tests/ios_look_harness.m",
       "before_sha256": "a1d37bc7d3a9646b1fa55a3631f11fe24e4806910a4ffc6152e14277cb75e127",
-      "after_sha256": "87e10b06456d8958b0e7c3b9ff506c90c25210be5a5b72693591cfa529b3d9ff"
+      "after_sha256": "287dda708c91f3e5c442e85888b5a9704cc751ba591aa0a2b0cfbcd1351823c6"
+    },
+    {
+      "path": "dm/ios/tests/launcher_layout_check.swift",
+      "before_sha256": "e724aad9b8dda0941dc218e4560c5c1dfb1def1351dcaf967726d189a4ba6c32",
+      "after_sha256": "5ca9d8ca5c501d096744bb9bf797829e6282324fac0703ad863321ec2b62e569"
     },
     {
       "path": "dm/ios/tests/launcher_resource_harness.m",
       "before_sha256": "37bfa42857acdb9c09a8c28365e25f946e3e3a9633a5243bbab5cec13b994091",
-      "after_sha256": "d07317df847185b8894650355d36f50148c533678ebdd62969a6afdc181d1cba"
+      "after_sha256": "5333ef40f42e14a4ea47a3849a002767b5ddaeca369c376e280a37c2b5305cc2"
+    },
+    {
+      "path": "dm/ios/tests/launcher_storage_check.swift",
+      "before_sha256": "1f88249912af2c7021f30cb60b4e56f638bffff2aae17d2f2a2447c91d64657a",
+      "after_sha256": "ba94f9ded324259b7430c95ca0c2bd51d32692e6b355775d24fc6a0937db37e9"
+    },
+    {
+      "path": "dm/ios/tests/launcher_ui_harness.swift",
+      "before_sha256": "fa1f4a189365bc6c34e4857987bd777e6c960333cf051e7982a1711d8883e973",
+      "after_sha256": "3dc7036657a7410e1ee06770f7a109f09351c486ad5e1781047ee26cfe89f369"
+    },
+    {
+      "path": "dm/ios/tests/run_look_harness.sh",
+      "before_sha256": "21db551a4d6db771f1e5de662eec23b6d87971df95316ea17230078e1ab1851e",
+      "after_sha256": "785e92978fe67e649f5880ada7db8fbd56a162ef91f1802d882cdb35b235bcbd"
     },
     {
       "path": "dm/ios/tests/test_romfs_startup.py",
       "before_sha256": "34d14a943e6089fcba93dcc4fa4c06731a0d3b8b5cd3ebd9482f87601bf47d8d",
-      "after_sha256": "63dc3294253868edb2e961897ae45e518ba73b2e2c7ca761d3169b0695c3e363"
+      "after_sha256": "4f636ba12324697b4c7449b3e599dddb2026b81c8a3d45f69c1bd87a3b62040e"
     },
     {
       "path": "dm/ios/tools/build_ipa.sh",
       "before_sha256": "d39921efee82345e6942b366ab19b16ed417a9f7078324c3d56b7cd261513a28",
-      "after_sha256": "049aea7051572ff01b40c9d48d19f5ef0ff85f1817f749d56f79759c3f390f3f"
+      "after_sha256": "9c07e48c9f9a6887277350095e94bb72db89ee0905d3f4374eeb245e037f544e"
     },
     {
       "path": "scripts/build_ipa_from_nsp.py",
@@ -280,5 +470,76 @@
         "sha256": "1395986b95218e2d647216f0b1aaf4b99d60d411a532d6b83d473e881f827146"
       }
     ]
+  },
+  "touch_library": {
+    "repository": "devinhurry/touch-the-wild",
+    "source_commit": "ae275e9e054fa90258295a70fed732c6f54fddca",
+    "files": [
+      {
+        "path": "dm/games/01007EF00011E000/botw_inventory.h",
+        "sha256": "3233deaa51544efe08f014836b23e64feddf84a24025d10e5f56675e5afa1924"
+      },
+      {
+        "path": "dm/games/01007EF00011E000/botw_journal.h",
+        "sha256": "307ce3cbae296600d1c19bac6107d16cfb32faf4780035a1f045132e0bbe9294"
+      },
+      {
+        "path": "dm/games/01007EF00011E000/botw_map.h",
+        "sha256": "24333f718b63cff61e56eb36e69f526a2f73eda39a81bef39aa89794389eeacf"
+      },
+      {
+        "path": "dm/games/01007EF00011E000/botw_message.h",
+        "sha256": "acb4f787f7bd4fa3776ff386096f3f5d77a7c13f30a17ef473f1c17f6ca04fbb"
+      },
+      {
+        "path": "dm/host/tests/t_botw_inventory_followup.inc",
+        "sha256": "55385ff46e67a3fb1acaaf3fa3a5582e7745645c163944236e32bf4f529687d0"
+      },
+      {
+        "path": "dm/host/tests/t_botw_journal_followup.inc",
+        "sha256": "4f121ecb5fbd984682d4f1a5013b4b1bb6cf9245ec2593eb813fdf84e1ef397c"
+      },
+      {
+        "path": "dm/ios/Sources/BotwTouchSurface.h",
+        "sha256": "f7de1c9e3d9c36f56f75cd90f831d25d74d7bf8997bc6fcacf56afe9cd50b56e"
+      },
+      {
+        "path": "dm/ios/Sources/DmGameMenu.h",
+        "sha256": "72ef773189ffdbd6f111f7e5ec7d4b19aaa6cf7053de6cadd31ea5b739f3e34d"
+      },
+      {
+        "path": "dm/ios/Sources/DmHostingController.swift",
+        "sha256": "b7b1da3e66b15075e83b4e537d10fceebff2ca89f385ccce24996f8538308aad"
+      },
+      {
+        "path": "dm/ios/Sources/DmLayout.h",
+        "sha256": "a1d54b0edc0a3115835f94550a23adfe2b86d507047b86ce947d205cb0f5b65e"
+      },
+      {
+        "path": "dm/ios/Sources/DmTouchFeedback.h",
+        "sha256": "793cdd209ee96e6bd6c41f065d3428db9748d5729ab936f8acab09d458bbae04"
+      },
+      {
+        "path": "dm/ios/Sources/DmTouchFeedback.m",
+        "sha256": "434aecd01d96d0b30e0ce7b3b8116d688617900785787c28796c4886a58e8283"
+      },
+      {
+        "path": "dm/ios/Sources/GameMenu.swift",
+        "sha256": "08d61be587478a99fb77b55a8e283234f80e0ba6fb42bb2f8ef18fb55669bbc4"
+      },
+      {
+        "path": "dm/ios/tests/test_touch_surface.py",
+        "sha256": "befad0fee3398b06ffabfdcb48cd12e68d654e8e247f111cdf2596a359421445"
+      },
+      {
+        "path": "dm/tools/botw_touch_assets.py",
+        "sha256": "ad8b58b6b2dd97f67b9a9e2845d541d4a230ff5100a523cda3d58f58992f3c66"
+      },
+      {
+        "path": "dm/tools/tests/test_botw_touch_assets.py",
+        "sha256": "7b8c18cf187c6fac48edc9004b01e11e9f10cfb1441c6df524eacf313d90d090"
+      }
+    ],
+    "scope": "Touch controls and launcher only; graphics chain and reusable game data retained"
   }
 }
