@@ -284,16 +284,6 @@
       "after_sha256": "a7ff49e154a2b49d7dd5539722392d6244ddcd8fb048fd7445172c1eaa5b36cd"
     },
     {
-      "path": "dm/ios/Sources/GraphicsPack.h",
-      "before_sha256": "b3aa6545563ab459c721c61496aba43bbb9e3c7fb4d17ebd4894d97f8c87f7fd",
-      "after_sha256": "b3aa6545563ab459c721c61496aba43bbb9e3c7fb4d17ebd4894d97f8c87f7fd"
-    },
-    {
-      "path": "dm/ios/Sources/GraphicsPack.m",
-      "before_sha256": "cd6bf13fc9be6c4e3db86cf6aa1d62c3d249337771fc32fc6bb38b424ff0da8d",
-      "after_sha256": "cd6bf13fc9be6c4e3db86cf6aa1d62c3d249337771fc32fc6bb38b424ff0da8d"
-    },
-    {
       "path": "dm/ios/Sources/Launcher.swift",
       "before_sha256": "00b9ab6ccf01c55aed5058b678fca84a172a9274176de173087372ad2e1cebab",
       "after_sha256": "76495bc9a589a42c2a37790d845c16014065f24ca27ffe950396225a29792b34"
