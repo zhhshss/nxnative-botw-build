@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "530fcf143867f00b65bbb19a76a3e34494f061f3232d9aa3dcf920079a5258ee",
+  "patch_sha256": "670562959fd8cb3065f0d98f390ae434ae72bc3b98f2c8389b0489b9b55c48df",
   "files": [
     {
       "path": "dm/games/01007EF00011E000/game.tsv",
@@ -271,7 +271,7 @@
     {
       "path": "dm/ios/Sources/DmGamepad.m",
       "before_sha256": "5829b0a14c01e6528fc0d93d86c17eec9b9312065fc3ad3f866511779b714e4e",
-      "after_sha256": "f380069b613c41b410bda930dc2d6f7c5c92679b5dbdf2acc18723e8f3065dba"
+      "after_sha256": "47aed5f16c017da6a30138f27af6a7d40d78730218958bc8a83e5b07706e4346"
     },
     {
       "path": "dm/ios/Sources/DmIOS-Bridging-Header.h",
@@ -291,7 +291,7 @@
     {
       "path": "dm/ios/Sources/LauncherRow.swift",
       "before_sha256": "9b88b98029428c9cb2c3c2e7da2a09184c90679226dae1b16532d64647ab44e9",
-      "after_sha256": "387e7487b3035324355dddea758dfdfeb647205ca6c00d74b65b4a4378fff48d"
+      "after_sha256": "55e9edd638da1db1ad0ec92171830fc84fafbd00995641dfe1838c26f415e11e"
     },
     {
       "path": "dm/ios/Sources/LauncherSettings.swift",
@@ -331,7 +331,7 @@
     {
       "path": "dm/ios/tests/ios_look_harness.m",
       "before_sha256": "a1d37bc7d3a9646b1fa55a3631f11fe24e4806910a4ffc6152e14277cb75e127",
-      "after_sha256": "287dda708c91f3e5c442e85888b5a9704cc751ba591aa0a2b0cfbcd1351823c6"
+      "after_sha256": "b9b71eabd909bfe7846163b75744f5107ca7f2e4a2148b58a63ce78bc7a7c05c"
     },
     {
       "path": "dm/ios/tests/launcher_layout_check.swift",
