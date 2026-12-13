@@ -1,3 +1,13 @@
+diff --git a/dm/games/01007EF00011E000/game.tsv b/dm/games/01007EF00011E000/game.tsv
+index 1e939d6..ed2deda 100644
+--- a/dm/games/01007EF00011E000/game.tsv
++++ b/dm/games/01007EF00011E000/game.tsv
+@@ -72,3 +72,5 @@ app_pool	0xCD500000
+ # ---- Shader split (shader_split.py) ----
+ shader_groups	/Shader/=shader /Effect/=effect /Layout/=layout /System/=gsys /Terrain/=terrain
+ shader_note	Breath of the Wild shaders
++
++camera_look_compose	cd57b23fa4bbad65803d9788c01821ee:0xbf0a44:0x1cbee50:0x234:0x360:0x364:0x230:0x50:0xbf2af8:0x1cbefd0:0x128:0x358:0x35c:0x238:0x50:180
 diff --git a/dm/games/01007EF00011E000/patches.py b/dm/games/01007EF00011E000/patches.py
 index 6028fb6..a0b11ef 100644
 --- a/dm/games/01007EF00011E000/patches.py
@@ -618,6 +628,29 @@ index 6028fb6..a0b11ef 100644
  # How general each patch is and could be (dm/tools/docs_patches.py "Binding", listed in docs/agents/game-patches.md): what, its binding now, the loosest it could have (goal),
  # purpose, why; blocked or kept: why the gap stays open (cannot close yet, or left open on purpose); checked: what was checked on game files (else a judgement)
  BINDING = [
+diff --git a/dm/games/game.py b/dm/games/game.py
+index 1d15da7..7a82642 100644
+--- a/dm/games/game.py
++++ b/dm/games/game.py
+@@ -143,6 +143,10 @@ def header(g):
+         sys.exit(f'{g.id}: camera_look must be <build>:<getter hook>:<raw pair member>:<VFR singleton>:<ratio member>:<normalized-input impulse scale>: {cl}')
+     if g.get('camera_look_tail', '') or g.get('camera_look_aim', ''):
+         sys.exit(f'{g.id}: camera_look_tail and camera_look_aim were replaced by the shared camera_look vector hook')
++    compose = g.get('camera_look_compose', '')
++    if compose and (not cl or not re.fullmatch(r'[0-9a-f]{32}(:0x[0-9a-f]+){14}:[0-9]+(?:\.[0-9]+)?', compose)
++                    or compose.split(':')[0] != cl.split(':')[0]):
++        sys.exit(f'{g.id}: camera_look_compose requires the camera_look build, two seven-offset camera records and an angular gain')
+     cu = g.get('camera_ui_aspect', '')
+     if cu and not re.fullmatch(r'(?:[0-9]|1[0-9]|2[0-8])(:0x[0-9a-f]+){3}', cu): sys.exit(f'{g.id}: camera_ui_aspect must be <register 0..28>:<source pointer>:<projection pointer>:<source fovy> (hex offsets)')
+     cw = g.get('camera_world_aspect', '')
+@@ -224,6 +228,7 @@ def header(g):
+          f'#define DM_GAME_FRAMEGEN_CAMERA {q(fg_camera)}',
+          f'#define DM_GAME_CAMERA_ASPECT {q(ca)}',
+          f'#define DM_GAME_CAMERA_LOOK {q(cl)}',
++         f'#define DM_GAME_CAMERA_LOOK_COMPOSE {q(compose)}',
+          f'#define DM_GAME_CAMERA_UI_ASPECT {q(cu)}',
+          f'#define DM_GAME_CAMERA_WORLD_ASPECT {q(cw)}',
+          *([f'#define DM_GAME_NVN_API_MAJOR {api.split(".")[0]}', f'#define DM_GAME_NVN_API_MINOR {api.split(".")[1]}'] if g.get('device_api', '') else []),   # without the key: by the SDK version (hle_nvn.c nvn_api)
 diff --git a/dm/games/settings.py b/dm/games/settings.py
 index 96f55d2..4f92eb2 100644
 --- a/dm/games/settings.py
@@ -2083,7 +2116,7 @@ index be0678f..3a5d02b 100644
      return fail != 0;
  }
 diff --git a/dm/gfx/tests/t_present_crop.m b/dm/gfx/tests/t_present_crop.m
-index 4e88e54..ba09b03 100644
+index 4e88e54..39c674d 100644
 --- a/dm/gfx/tests/t_present_crop.m
 +++ b/dm/gfx/tests/t_present_crop.m
 @@ -19,9 +19,9 @@ static int g_layer_crop[4];   // what the vi layer crop (hle_vi.c) answers: x, y
@@ -2177,6 +2210,13 @@ index 4e88e54..ba09b03 100644
          EXPECT("whole-window capture callback completes",0,(int)dispatch_semaphore_wait(grabbed,dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC)));
          res_remove(big);g_fx_mode=0;
      } else printf("no Metal 4 MetalFX spatial scaler on this GPU: the MetalFX present is not checked\n");
+@@ -477,3 +501,6 @@ int main(int argc,char **argv) { @autoreleasepool {
+     EXPECT("unrelated copy stays byte-identical",1,!memcmp(copy,old_copy,sizeof copy));
+     printf("== %d checks, %d failed ==\n",cases,failed);return failed!=0;
+ } }
++
++int dm_botw_touch_hud_relocates_loadout(void) { return 0; }
++int dm_botw_touch_loadout_visible(void) { return 0; }
 diff --git a/dm/host/Makefile b/dm/host/Makefile
 index 141a620..5d70aa4 100644
 --- a/dm/host/Makefile
@@ -13098,204 +13138,6 @@ index eb1b021..605f7d9 100644
  int dm_startup_dlc_count(void);
  NSString *dm_startup_graphics_error(void);
  BOOL dm_startup_prepare(void);
-diff --git a/dm/ios/Sources/GraphicsPack.h b/dm/ios/Sources/GraphicsPack.h
-index 50edd42..eec596f 100644
---- a/dm/ios/Sources/GraphicsPack.h
-+++ b/dm/ios/Sources/GraphicsPack.h
-@@ -5,8 +5,9 @@ NSString *dm_graphics_manifest_error(NSDictionary *manifest, NSDictionary *requi
- BOOL dm_import_graphics_package(NSURL *source, NSURL *documents, NSDictionary *required,
-                                 void (^progress)(long long, long long), NSError **error);
- NSString *dm_graphics_status(NSURL *documents, NSURL *bundle);
--// When graphics are missing, find the sole valid, compatible graphics ZIP in Documents.
-+// When graphics are missing, find the sole valid, compatible .graphics or legacy .zip package in Documents.
- NSURL *dm_graphics_pending_package(NSURL *documents, NSURL *bundle, NSError **error);
- BOOL dm_graphics_configure(NSURL *documents, NSURL *bundle, NSError **error);
- NSDictionary *dm_graphics_requirements(NSURL *bundle);
- NSDictionary *dm_graphics_current_info(NSURL *documents, NSURL *bundle, NSError **error);
-+
-diff --git a/dm/ios/Sources/GraphicsPack.m b/dm/ios/Sources/GraphicsPack.m
-index faaec2c..3e0c8dc 100644
---- a/dm/ios/Sources/GraphicsPack.m
-+++ b/dm/ios/Sources/GraphicsPack.m
-@@ -27,11 +27,11 @@ extern const char *archive_entry_hardlink(struct archive_entry *);
- 
- static const uint64_t graphics_max_bytes = UINT64_C(64) << 30;
- static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary *required,
--                                  void (^progress)(long long,long long), BOOL validateOnly, NSError **error);
-+                                  void (^progress)(long long,long long), BOOL validateOnly, NSString **packageID, NSError **error);
- static NSError *graphics_error(NSString *message) {
-     return [NSError errorWithDomain:@"nxnative.graphics" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
- }
--static NSString *graphics_text(const char *value) { return value ? @(value) : @"Invalid graphics ZIP."; }
-+static NSString *graphics_text(const char *value) { return value ? @(value) : @"Invalid graphics package."; }
- static int graphics_integer(id n) {
-     return [n isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)n) != CFBooleanGetTypeID() &&
-            [n doubleValue] >= 0 && [n doubleValue] <= graphics_max_bytes && [n doubleValue] == (double)[n longLongValue];
-@@ -64,6 +64,11 @@ NSDictionary *dm_graphics_requirements(NSURL *bundle) {
-     NSDictionary *r=graphics_json([bundle URLByAppendingPathComponent:@"dm/graphics-required.json"]);
-     if (![r[@"schema"] isEqual:@1] || ![r[@"series"] isKindOfClass:NSString.class] || ![r[@"series"] length] ||
-         ![r[@"compatibility"] isKindOfClass:NSDictionary.class] || !graphics_integer(r[@"minimum_version"]) || ![r[@"minimum_version"] longLongValue]) return nil;
-+    id equivalent=r[@"equivalent_package_ids"];
-+    if (equivalent) {
-+        if (![equivalent isKindOfClass:NSArray.class]) return nil;
-+        for (id packageID in equivalent) if (!graphics_match(packageID,@"^[0-9a-f]{64}$")) return nil;
-+    }
-     return r;
- }
- 
-@@ -72,8 +77,18 @@ static NSString *graphics_compatibility_error(NSDictionary *manifest, NSDictiona
-         return NSLocalizedString(@"This is not a supported graphics package.",nil);
-     if (![required isKindOfClass:NSDictionary.class] || ![required[@"schema"] isEqual:@1])
-         return NSLocalizedString(@"This app has no graphics package requirements.",nil);
--    if (![manifest[@"series"] isEqual:required[@"series"]] || ![manifest[@"compatibility"] isEqual:required[@"compatibility"]])
--        return NSLocalizedString(@"The graphics compatibility series does not match this app.",nil);
-+    if (![manifest[@"series"] isEqual:required[@"series"]] || ![manifest[@"compatibility"] isEqual:required[@"compatibility"]]) {
-+        id equivalent=required[@"equivalent_package_ids"];
-+        if (![equivalent isKindOfClass:NSArray.class] || !graphics_match(manifest[@"id"],@"^[0-9a-f]{64}$") || ![equivalent containsObject:manifest[@"id"]] ||
-+            ![manifest[@"compatibility"] isKindOfClass:NSDictionary.class] || ![required[@"compatibility"] isKindOfClass:NSDictionary.class])
-+            return NSLocalizedString(@"The graphics compatibility series does not match this app.",nil);
-+        // The build verified this exact package against its current payloads.
-+        // Keep game, build, platform, API and shader-chain checks strict.
-+        NSMutableDictionary *actual=[manifest[@"compatibility"] mutableCopy];
-+        NSMutableDictionary *expected=[required[@"compatibility"] mutableCopy];
-+        [actual removeObjectForKey:@"contract"]; [expected removeObjectForKey:@"contract"];
-+        if (![actual isEqual:expected]) return NSLocalizedString(@"The graphics compatibility series does not match this app.",nil);
-+    }
-     if (!graphics_integer(required[@"minimum_version"]) || ![required[@"minimum_version"] longLongValue] ||
-         !graphics_integer(manifest[@"version"]) || [manifest[@"version"] compare:required[@"minimum_version"]] == NSOrderedAscending)
-         return [NSString stringWithFormat:NSLocalizedString(@"This app requires graphics package version %@ or later.",nil),required[@"minimum_version"] ?: @"?"];
-@@ -179,7 +194,7 @@ static NSURL *graphics_selected(NSURL *documents, NSURL *bundle, NSDictionary **
-     }
-     if (best) { if (info) *info=bestInfo; return best; }
-     if (![required[@"external"] boolValue]) return bundle;
--    if (error) *error=graphics_error(why ?: NSLocalizedString(@"Import a compatible graphics ZIP to start.",nil));
-+    if (error) *error=graphics_error(why ?: NSLocalizedString(@"Import a compatible graphics package to start. Do not unzip it.",nil));
-     return nil;
- }
- NSString *dm_graphics_status(NSURL *documents, NSURL *bundle) {
-@@ -197,23 +212,31 @@ NSURL *dm_graphics_pending_package(NSURL *documents, NSURL *bundle, NSError **er
-         return nil;
-     }
-     NSURL *package=nil;
-+    NSString *selectedID=nil;
-     NSError *firstError=nil;
-     for (NSURL *file in files) {
--        if (![file.pathExtension.lowercaseString isEqual:@"zip"]) continue;
-+        NSString *extension=file.pathExtension.lowercaseString;
-+        if (![extension isEqual:@"graphics"] && ![extension isEqual:@"zip"]) continue;
-         NSDictionary *attributes=[fm attributesOfItemAtPath:file.path error:error];
-         if (!attributes) return nil;
-         if (![attributes[NSFileType] isEqual:NSFileTypeRegular]) continue;
-         NSError *invalid=nil;
--        if (!graphics_read_package(file,documents,required,nil,YES,&invalid)) {
--            fprintf(stderr,"launcher: skipping ZIP %s: %s\n",file.lastPathComponent.UTF8String,invalid.localizedDescription.UTF8String);
-+        NSString *packageID=nil;
-+        if (!graphics_read_package(file,documents,required,nil,YES,&packageID,&invalid)) {
-+            fprintf(stderr,"launcher: skipping graphics package %s: %s\n",file.lastPathComponent.UTF8String,invalid.localizedDescription.UTF8String);
-             if (!firstError) firstError=invalid;
-             continue;
-         }
-+        if (package && [selectedID isEqual:packageID]) {
-+            if ([extension isEqual:@"graphics"]) package=file;
-+            continue;
-+        }
-         if (package) {
--            if (error) *error=graphics_error(NSLocalizedString(@"More than one valid graphics ZIP was found. Use Import shaders to choose a package.",nil));
-+            if (error) *error=graphics_error(NSLocalizedString(@"More than one valid graphics package was found. Use Import graphics to choose a package.",nil));
-             return nil;
-         }
-         package=file;
-+        selectedID=packageID;
-     }
-     if (!package && error) *error=firstError;
-     return package;
-@@ -236,16 +259,34 @@ BOOL dm_graphics_configure(NSURL *documents, NSURL *bundle, NSError **error) {
- 
- BOOL dm_import_graphics_package(NSURL *source, NSURL *documents, NSDictionary *required,
-                                 void (^progress)(long long,long long), NSError **error) {
--    return graphics_read_package(source,documents,required,progress,NO,error);
-+    @synchronized (NSFileManager.defaultManager) {
-+        return graphics_read_package(source,documents,required,progress,NO,nil,error);
-+    }
-+}
-+
-+static BOOL graphics_remove_old_packages(NSURL *root, NSString *selected, NSError **error) {
-+    NSFileManager *fm=NSFileManager.defaultManager;
-+    NSArray<NSURL *> *children=[fm contentsOfDirectoryAtURL:root includingPropertiesForKeys:nil
-+                                                 options:NSDirectoryEnumerationSkipsHiddenFiles error:error];
-+    if (!children) return NO;
-+    for (NSURL *child in children) {
-+        if ([child.lastPathComponent isEqual:selected] || !graphics_match(child.lastPathComponent,@"^v[0-9]+-[0-9a-f]{64}$")) continue;
-+        NSDictionary *attributes=[fm attributesOfItemAtPath:child.path error:error];
-+        if (!attributes) return NO;
-+        if (![attributes[NSFileType] isEqual:NSFileTypeDirectory]) continue;
-+        if (![fm removeItemAtURL:child error:error]) return NO;
-+        fprintf(stderr,"launcher: removed old graphics package %s\n",child.lastPathComponent.UTF8String);
-+    }
-+    return YES;
- }
- 
- // Discovery checks the same manifest, inventory and payload hashes without writing files.
- static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary *required,
--                                  void (^progress)(long long,long long), BOOL validateOnly, NSError **error) {
-+                                  void (^progress)(long long,long long), BOOL validateOnly, NSString **packageID, NSError **error) {
-     NSFileManager *fm=NSFileManager.defaultManager;
-     NSURL *root=[documents URLByAppendingPathComponent:@"graphics" isDirectory:YES];
-     NSURL *stage=[root URLByAppendingPathComponent:[@".import-" stringByAppendingString:NSUUID.UUID.UUIDString] isDirectory:YES];
--    NSError *failure=nil; __block BOOL imported=NO;
-+    NSError *failure=nil; __block BOOL imported=NO; __block NSString *validatedID=nil;
-     if (!validateOnly) {
-         NSDictionary *rootAttributes=[fm attributesOfItemAtPath:root.path error:nil];
-         if (rootAttributes && ![rootAttributes[NSFileType] isEqual:NSFileTypeDirectory]) {
-@@ -259,7 +300,7 @@ static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary
-     __block NSError *readError=nil;
-     [coordinator coordinateReadingItemAtURL:source options:NSFileCoordinatorReadingWithoutChanges error:&failure byAccessor:^(NSURL *readable) {
-         struct archive *archive=archive_read_new(); struct archive_entry *entry=NULL;
--        if (!archive) { readError=graphics_error(@"Cannot open graphics ZIP."); return; }
-+        if (!archive) { readError=graphics_error(@"Cannot open graphics package."); return; }
-         archive_read_support_filter_none(archive); archive_read_support_format_zip(archive);
-         @try {
-             if (archive_read_open_filename(archive,readable.fileSystemRepresentation,256*1024)!=0 ||
-@@ -291,7 +332,7 @@ static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary
-                 NSDictionary *item=path ? remaining[path] : nil;
-                 if (!item || archive_entry_filetype(entry)!=0100000 || archive_entry_symlink(entry) || archive_entry_hardlink(entry) ||
-                     archive_entry_size(entry)!=[item[@"size"] longLongValue]) {
--                    readError=graphics_error(NSLocalizedString(@"The graphics ZIP contains an unexpected file.",nil)); return;
-+                    readError=graphics_error(NSLocalizedString(@"The graphics package contains an unexpected file.",nil)); return;
-                 }
-                 int fd=-1;
-                 if (!validateOnly) {
-@@ -321,8 +362,8 @@ static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary
-                 [remaining removeObjectForKey:path];
-                 }
-             }
--            if (status!=1 || remaining.count) { readError=graphics_error(NSLocalizedString(@"The graphics ZIP is incomplete.",nil)); return; }
--            if (validateOnly) { imported=YES; return; }
-+            if (status!=1 || remaining.count) { readError=graphics_error(NSLocalizedString(@"The graphics package is incomplete.",nil)); return; }
-+            if (validateOnly) { validatedID=m[@"id"]; imported=YES; return; }
-             if (![manifestData writeToURL:[stage URLByAppendingPathComponent:@"manifest.json"] options:NSDataWritingAtomic error:&readError]) return;
-             [stage setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
-             NSString *directory=[NSString stringWithFormat:@"v%@-%@",m[@"version"],m[@"id"]];
-@@ -334,11 +375,19 @@ static BOOL graphics_read_package(NSURL *source, NSURL *documents, NSDictionary
-             } else if (![fm moveItemAtURL:stage toURL:destination error:&readError]) return;
-             NSData *active=[NSJSONSerialization dataWithJSONObject:@{@"directory":directory} options:0 error:&readError];
-             if (!active || ![active writeToURL:[root URLByAppendingPathComponent:@"current.json"] options:NSDataWritingAtomic error:&readError]) return;
-+            // Publish first. A failed import never removes the previous selection,
-+            // and a failed cleanup leaves the newly selected package usable.
-+            NSError *cleanupError=nil;
-+            if (!graphics_remove_old_packages(root,directory,&cleanupError)) {
-+                readError=graphics_error([NSString stringWithFormat:NSLocalizedString(@"Graphics were imported, but old packages could not be removed: %@",nil),cleanupError.localizedDescription]);
-+                return;
-+            }
-             imported=YES;
-         } @finally { archive_read_free(archive); }
-     }];
-     if (scope) [source stopAccessingSecurityScopedResource];
-     if (!validateOnly) [fm removeItemAtURL:stage error:nil];
-+    if (packageID) *packageID=imported ? validatedID : nil;
-     if (error) *error=readError ?: failure;
-     return imported;
- }
 diff --git a/dm/ios/Sources/Launcher.swift b/dm/ios/Sources/Launcher.swift
 index b8bb6ea..6eb6eb4 100644
 --- a/dm/ios/Sources/Launcher.swift
@@ -16345,7 +16187,7 @@ index 26bca07..e254854 100644
          UIViewControllerBasedStatusBarAppearance: false
          LSApplicationCategoryType: ${DM_APP_CATEGORY}   # game profile app_category
 diff --git a/dm/ios/tests/build_launcher_harness.sh b/dm/ios/tests/build_launcher_harness.sh
-index 623f28f..a1034cd 100644
+index 623f28f..d452141 100644
 --- a/dm/ios/tests/build_launcher_harness.sh
 +++ b/dm/ios/tests/build_launcher_harness.sh
 @@ -9,6 +9,8 @@ mkdir -p "$APP/dm" "$WORK/metadata"
@@ -16385,7 +16227,7 @@ index 623f28f..a1034cd 100644
 -    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" -larchive \
 -    "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
 +    "$WORK/GraphicsPack.o" "$WORK/GameImageImport.o" "$WORK/resources.o" "$WORK/save_manager.m.o" "$WORK/save_sync.c.o" -larchive \
-+    "$ROOT/dm/ios/Sources/DmHostingController.swift" "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/SaveManagement.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
++    "$ROOT/dm/ios/Sources/DmHostingController.swift" "$ROOT/dm/ios/Sources/LauncherRow.swift" "$ROOT/dm/ios/Sources/LauncherSettings.swift" "$ROOT/dm/ios/Sources/BotwTouchSettings.swift" "$ROOT/dm/ios/Sources/SaveManagement.swift" "$ROOT/dm/ios/Sources/GameData.swift" "$ROOT/dm/ios/Sources/Launcher.swift" "$ROOT/dm/ios/tests/launcher_ui_harness.swift"
  plutil -lint "$APP/Info.plist"
  codesign --force --sign - "$APP"
  echo "Simulator app: $APP"
