@@ -23,6 +23,10 @@ name: Build BOTW IPA
 on:
   workflow_call:
     inputs:
+      reuse_graphics:
+        description: 'Reuse the verified existing BOTW graphics package for an app-only update'
+        type: boolean
+        default: false
       romfs:
         type: string
         default: 'separate'
@@ -35,6 +39,10 @@ on:
         description: 'Version to pack, e.g. v65536 (empty = newest in the folder)'
         required: false
         default: ''
+      reuse_graphics:
+        description: 'Reuse the verified existing BOTW graphics package for an app-only update'
+        type: boolean
+        default: false
       romfs:
         description: 'nxrom = original importable data package and app IPA; bundle = complete IPA; separate = manual RomFS transfer'
         required: false
@@ -52,7 +60,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-ipa-${{ github.ref }}
+  group: build-ipa-${{ github.ref }}-${{ inputs.reuse_graphics || false }}
   cancel-in-progress: false
 
 jobs:
@@ -66,6 +74,7 @@ jobs:
       GAME_BASE_URL: ${{ secrets.GAME_BASE_URL }}
       GAME_UPDATE_URL: ${{ secrets.GAME_UPDATE_URL }}
       GAME_DLC_URL: ${{ secrets.GAME_DLC_URL }}
+      GRAPHICS_REUSE_URL: ${{ secrets.GRAPHICS_REUSE_URL }}
       R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
       R2_BUCKET: ${{ secrets.R2_BUCKET }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -192,9 +201,34 @@ jobs:
           done
           chmod +x dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate dm/gfx/tools/spirv_cross_bin/spirv-cross
           ls -l dm/gfx/tools/dmsh_xlate_bin/dmsh_xlate dm/gfx/tools/spirv_cross_bin/spirv-cross
+      - name: Restore the verified existing graphics package
+        if: ${{ inputs.reuse_graphics == true }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          from urllib.request import urlopen
+          import zipfile
+          destination=Path(os.environ['RUNNER_TEMP'])/'out/BOTW-iPad-Touch.graphics.v1.zip'
+          destination.parent.mkdir(parents=True,exist_ok=True)
+          temporary=destination.with_suffix('.part')
+          digest=hashlib.sha256();received=0
+          with urlopen(os.environ['GRAPHICS_REUSE_URL'],timeout=60) as source, temporary.open('wb') as output:
+              while chunk:=source.read(4*1024*1024):
+                  received+=len(chunk)
+                  if received>2213356656: raise ValueError('graphics package exceeded its verified size')
+                  digest.update(chunk);output.write(chunk)
+          assert received==2213356656 and digest.hexdigest()=='9d46998692c970e7d0edd7ddbc031d6ec684cd53d45c95e484b86528562aa5b2', 'graphics package integrity differs'
+          with zipfile.ZipFile(temporary) as archive:
+              manifest=json.loads(archive.read('manifest.json'))
+              assert manifest['series']=='1-22ba2a084cd0ef58915a' and manifest['version']==1
+              assert manifest['compatibility']['chain']=='ca8b9c5b4e34'
+          os.replace(temporary,destination)
+          print(f'Verified reusable graphics package: {received} bytes; the source builder will validate its full contract.')
+          PY
       - name: Identify reusable shader inputs
         id: shader-key
-        if: env.IPA_ZIP_PASSWORD != ''
+        if: env.IPA_ZIP_PASSWORD != '' && inputs.reuse_graphics != true
         run: |
           python3 scripts/shader_cache.py key --source "$RUNNER_TEMP/stage" \
             --containers "$RUNNER_TEMP/nsp" --package "$PACKAGE" --gpu "$GPU" \
