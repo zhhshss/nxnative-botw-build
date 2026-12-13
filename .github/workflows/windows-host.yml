@@ -111,6 +111,7 @@ jobs:
           path: fork
           persist-credentials: false
       - name: Prepare current touch source with reusable legacy data
+        id: prepare_touch
         run: python3 scripts/prepare_touch_upstream.py --upstream upstream --fork fork --output "$RUNNER_TEMP/stage" --lite
       - name: Restore the pinned translator files for graphics contract tests
         run: |
@@ -128,14 +129,18 @@ jobs:
           make -C "$RUNNER_TEMP/stage/dm/host/tests" GAME=01007EF00011E000 B="$RUNNER_TEMP/save-sync" save-sync
           bash "$RUNNER_TEMP/stage/dm/ios/tests/build_launcher_harness.sh" "$RUNNER_TEMP/save-launcher"
       - name: Host and real UIKit handler regressions without game files
+        if: ${{ !cancelled() && steps.prepare_touch.outcome == 'success' }}
         run: python3 scripts/check_touch_controls.py --stage "$RUNNER_TEMP/stage" --output "$RUNNER_TEMP/touch-tests"
       - name: Render backport compilation, concurrency and available GPU regressions
+        if: ${{ !cancelled() && steps.prepare_touch.outcome == 'success' }}
         run: python3 scripts/check_render_pass.py --stage "$RUNNER_TEMP/stage" --output "$RUNNER_TEMP/render-tests"
       - name: Reviewed render backport source and shader-cache compatibility
+        if: ${{ !cancelled() && steps.prepare_touch.outcome == 'success' }}
         env:
           BOTW_CI_STAGE: ${{ runner.temp }}/stage
         run: python3 -m unittest discover -s tests -p test_current_touch_source.py -v
       - name: Original game-data importer and split distribution regressions
+        if: ${{ !cancelled() && steps.prepare_touch.outcome == 'success' }}
         env:
           BOTW_CI_STAGE: ${{ runner.temp }}/stage
         run: |
