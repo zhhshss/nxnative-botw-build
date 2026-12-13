@@ -74,6 +74,51 @@ def apply_compatibility(stage: Path, engine) -> dict:
             "performance_backports": manifest.get("performance_backports", {})}
 
 
+def apply_performance_backport(stage: Path, engine) -> dict:
+    """Apply the small reviewed upstream optimization after compatibility fixes."""
+    patch_path = source.PATCH_ROOT / "touch-performance-backport.patch"
+    manifest_path = patch_path.with_suffix(".json")
+    patch, manifest_bytes = patch_path.read_bytes(), manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
+    if (manifest["source_commit"] != TOUCH_PIN or
+            manifest["base_patch"] != "current-touch-compat.patch" or
+            manifest["base_patch_sha256"] != source.digest((source.PATCH_ROOT / manifest["base_patch"]).read_bytes()) or
+            manifest["patch_sha256"] != source.digest(patch)):
+        raise source.PreparationError("Touch performance backport identity mismatch")
+    patches = {}
+    for chunk in re.split(rb"(?=^diff --git )", patch, flags=re.MULTILINE):
+        if not chunk.strip():
+            continue
+        target, _ = engine._parse(chunk, None)
+        source.safe_relative(target)
+        if target in patches:
+            raise source.PreparationError("Duplicate touch performance backport target: " + target)
+        patches[target] = chunk
+    records = manifest["files"]
+    if len({r["path"] for r in records}) != len(records) or set(patches) != {r["path"] for r in records}:
+        raise source.PreparationError("Touch performance backport and manifest target sets differ")
+    pending = []
+    for record in records:
+        target = source.safe_relative(record["path"])
+        path = stage / target
+        before = path.read_bytes()
+        if source.digest(before) != record["before_sha256"]:
+            raise source.PreparationError("Touch performance backport input differs: " + target)
+        after = engine.apply_bytes(before, patches[target], target)
+        if source.digest(after) != record["after_sha256"]:
+            raise source.PreparationError("Touch performance backport result differs: " + target)
+        pending.append((path, after))
+    for path, after in pending:
+        path.write_bytes(after)
+    provenance = stage / "build-provenance"
+    (provenance / patch_path.name).write_bytes(patch)
+    (provenance / manifest_path.name).write_bytes(manifest_bytes)
+    return {"patch": patch_path.name, "patch_sha256": source.digest(patch),
+            "manifest_sha256": source.digest(manifest_bytes), "files": records,
+            "upstream_commits": manifest.get("upstream_commits", []),
+            "description": manifest.get("description", ""), "strict_replay_verified": True}
+
+
 def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=False):
     source.verify_pin(upstream, TOUCH_PIN)
     if legacy is not None:
@@ -97,6 +142,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
         touch_library = manifest["touch_library"]
         restore_files(temporary, touch_library["files"], source.PATCH_ROOT / "touch-library")
         compatibility = apply_compatibility(temporary, engine)
+        performance = apply_performance_backport(temporary, engine)
         header = temporary / "dm/gfx/nvn/dmsh_chain.h"
         if f'#define DMSH_CHAIN "{CHAIN}"' not in header.read_text():
             raise source.PreparationError("The current source has an unexpected shader chain")
@@ -107,6 +153,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
                                       "source": "checkout" if legacy is not None else "bundled snapshot"},
                       "save_library": save_library, "touch_library": touch_library,
                       "compatibility_patch": compatibility, "copied": copied,
+                      "performance_backport": performance,
                       "limitations": {"game_data_included": False, "device_tested": False, "shader_binaries_included": False}}
         (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
         os.replace(temporary, output)

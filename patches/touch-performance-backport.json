@@ -1,0 +1,17 @@
+{
+  "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
+  "base_patch": "current-touch-compat.patch",
+  "base_patch_sha256": "458cf8dca091bb0252fd03a8c58593731c29cb4cb8224d5da4f0c7370ccf140e",
+  "patch_sha256": "588f88a1a3023413408ca7c7cb71926b02048b718d679e5383f0d42455d09b92",
+  "upstream_commits": [
+    "816889e5d7fc6e42bedb1049e78d4f8c5f684f9c"
+  ],
+  "description": "Skip empty direct draws before pass setup and zero-byte buffer copies before pool lookup.",
+  "files": [
+    {
+      "path": "dm/gfx/nvn/nvn_mtl.m",
+      "before_sha256": "9e7aed4308362b1047ef29653f95298811f811334c87b30406eb93d17e025a51",
+      "after_sha256": "9a3abf9fc6bd6a9d50b3c78559c0a99ad68fbdf39febf56e792f5aaa3b8d0665"
+    }
+  ]
+}

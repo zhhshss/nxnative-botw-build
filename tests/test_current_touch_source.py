@@ -24,13 +24,20 @@ class CurrentTouchSourceTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("current_source_diff", cls.source / "build-provenance/diffapply.py")
         cls.engine = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.engine)
+        cls.performance_patch = prepare_touch_upstream.source.PATCH_ROOT / "touch-performance-backport.patch"
+        cls.performance_manifest = json.loads(cls.performance_patch.with_suffix(".json").read_text())
 
     def fixture(self, root):
+        performance_after = {r["path"]: r["after_sha256"] for r in self.performance_manifest["files"]}
         for record in self.manifest["files"]:
             original = self.source / record["path"]
-            self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(), record["after_sha256"])
+            expected = performance_after.get(record["path"], record["after_sha256"])
+            self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(), expected)
             path = root / record["path"]; path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(original, path)
+        subprocess.run(["git", "apply", "--reverse", str(self.performance_patch)], cwd=root, capture_output=True, check=True)
+        for record in self.performance_manifest["files"]:
+            self.assertEqual(hashlib.sha256((root / record["path"]).read_bytes()).hexdigest(), record["before_sha256"])
         subprocess.run(["git", "apply", "--reverse", str(self.patch)], cwd=root, capture_output=True, check=True)
         (root / "build-provenance").mkdir()
 
@@ -38,9 +45,32 @@ class CurrentTouchSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); self.fixture(root)
             result = prepare_touch_upstream.apply_compatibility(root, self.engine)
+            performance = prepare_touch_upstream.apply_performance_backport(root, self.engine)
             self.assertTrue(result["strict_replay_verified"])
+            self.assertTrue(performance["strict_replay_verified"])
             for record in self.manifest["files"]:
                 self.assertEqual((root / record["path"]).read_bytes(), (self.source / record["path"]).read_bytes())
+
+    def test_performance_backport_replays_against_the_compatibility_result(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); self.fixture(root)
+            prepare_touch_upstream.apply_compatibility(root, self.engine)
+            result = prepare_touch_upstream.apply_performance_backport(root, self.engine)
+            self.assertTrue(result["strict_replay_verified"])
+            for record in self.performance_manifest["files"]:
+                self.assertEqual(hashlib.sha256((root / record["path"]).read_bytes()).hexdigest(), record["after_sha256"])
+                self.assertEqual((root / record["path"]).read_bytes(), (self.source / record["path"]).read_bytes())
+
+    def test_performance_backport_guards_run_before_resource_setup(self):
+        text = (self.source / "dm/gfx/nvn/nvn_mtl.m").read_text()
+        copy_start = text.index("void mtl_sub_copy(uint64_t src, uint64_t dst, uint64_t n)")
+        copy_guard = text.index("if (!n) return;", copy_start)
+        copy_setup = text.index("pend_add(dst, n, 2);", copy_start)
+        self.assertLess(copy_guard, copy_setup)
+        draw_start = text.index("static void draw_(const p_draw *dw, const p_draw_idx *di)")
+        draw_guard = text.index("// An empty direct draw", draw_start)
+        draw_setup = text.index("if (!g_geo_program && S.prog)", draw_guard)
+        self.assertLess(draw_guard, draw_setup)
 
     def test_mixed_source_is_rejected_before_any_patch_file_is_changed(self):
         with tempfile.TemporaryDirectory() as tmp:

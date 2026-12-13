@@ -1,0 +1,37 @@
+diff --git a/dm/gfx/nvn/nvn_mtl.m b/dm/gfx/nvn/nvn_mtl.m
+--- a/dm/gfx/nvn/nvn_mtl.m
++++ b/dm/gfx/nvn/nvn_mtl.m
+@@ -1124,12 +1124,13 @@
+     if (g_blit_ops) blit_barrier();
+     g_bw_lo[0] = 0; g_bw_hi[0] = ~0ull; g_bw_n = 1; g_br_n = 0; g_blit_ops = 1;   // record as "everything written": the next operation always gets a barrier
+     return e;
+ }
+ 
+ void mtl_sub_copy(uint64_t src, uint64_t dst, uint64_t n) {
++    if (!n) return;
+     pend_add(dst, n, 2); g_mdx_epoch++;
+     void *sb, *db; uint64_t so, dof;
+     if (!mtl_addr(src, n, &sb, &so) || !mtl_addr(dst, n, &db, &dof))
+         MDIE("buffer copy address is in no memory pool src=%#llx dst=%#llx n=%#llx", (unsigned long long)src, (unsigned long long)dst, (unsigned long long)n);
+     if (src != dst && src < dst + n && dst < src + n) { static int once;   // Metal leaves an overlapping copy undefined; seen only in Cuphead while its pool allocator gave out overlapping blocks (hle_nvn.c zcull_size)
+         if (!once++) MLOG("[RED] buffer copy with overlapping source and destination (src %#llx dst %#llx, %llu bytes): the result is undefined", (unsigned long long)src, (unsigned long long)dst, (unsigned long long)n); }
+@@ -10186,12 +10187,19 @@
+     g_draw_binst = (uint32_t)(dw ? dw->base_instance : di ? di->base_instance : 0);   // c0 + 0x644 of the stages that read the driver segment (encode_args)
+     if (passdump()) { NvProg *p = g_geo_program ? g_geo_program : S.prog ? prog_get(S.prog) : nil;
+         PD("j %llu draw-entry vs=%s fs=%s gs=%s prim=%d count=%d instances=%d indexed=%d indirect=%#llx discard=%d feedback=%d", g_stat_pass + !g_enc,
+            p && p->sh[0] ? p->sh[0]->key : "-", p && p->sh[1] ? p->sh[1]->key : "-", p && p->sh[2] ? p->sh[2]->key : "-",
+            dw ? dw->prim : di->prim, dw ? dw->count : di->count, dw ? dw->instances : di->instances, di != NULL,
+            (unsigned long long)(dw ? dw->ind : di->ind), S.rast_discard, S.tf_on); }
++    // An empty direct draw has no shader or resource effect. Skip it before pass setup and buffer resolution.
++    if (!g_geo_program && ((dw && !dw->ind && !dw->mdi_cnt && dw->count <= 0) ||
++                           (di && !di->ind && !di->mdi_cnt && di->count <= 0))) {
++        PD("Z %llu draw skipped (before the pass begins): empty direct draw (count=%d)",
++           g_stat_pass + !g_enc, dw ? dw->count : di->count);
++        return;
++    }
+     if (!g_geo_program && S.prog) {
+         NvProg *geometry_program = prog_get(S.prog);
+         if (geometry_program && geometry_program->sh[2] && geometry_program->sh[2]->geo_vertices) {
+             if ((dw && dw->mdi_cnt && !mdi_live(dw->mdi_cnt, dw->mdi_i)) || (di && di->mdi_cnt && !mdi_live(di->mdi_cnt, di->mdi_i))) return;
+             image_prepare(geometry_program, (1u << 0) | (1u << 2));
+             geo_draw(geometry_program, dw, di, 0); return;
