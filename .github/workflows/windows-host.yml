@@ -7,6 +7,14 @@ on:
         description: 'Inspect installed Apple toolchains without building or downloading game files'
         type: boolean
         default: false
+      build_only:
+        description: 'Build an IPA from the already validated source without repeating native tests'
+        type: boolean
+        default: false
+      reuse_graphics:
+        description: 'Reuse the verified existing graphics package for a touch-only app update'
+        type: boolean
+        default: false
       layout_only:
         description: 'Validate touch-layout persistence and JSON import/export without game files'
         type: boolean
@@ -38,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-host-${{ github.ref }}-${{ inputs.checks_only || false }}
+  group: windows-host-${{ github.ref }}-${{ inputs.build_only || inputs.checks_only || false }}
   cancel-in-progress: true
 
 jobs:
@@ -92,7 +100,7 @@ jobs:
         run: python3 scripts/check_touch_layouts.py --stage "$RUNNER_TEMP/stage"
 
   checks:
-    if: ${{ inputs.probe_only != true && inputs.layout_only != true }}
+    if: ${{ inputs.probe_only != true && inputs.layout_only != true && inputs.build_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -117,7 +125,7 @@ jobs:
           "$RUNNER_TEMP/tests/zip"
 
   touch-checks:
-    if: ${{ inputs.probe_only != true && inputs.layout_only != true }}
+    if: ${{ inputs.probe_only != true && inputs.layout_only != true && inputs.build_only != true }}
     name: Native aspect, input, and UIKit handler tests
     runs-on: xcode-27
     timeout-minutes: 40
@@ -205,4 +213,5 @@ jobs:
     with:
       romfs: ${{ inputs.romfs || 'separate' }}
       publish_game_data: ${{ inputs.publish_game_data }}
+      reuse_graphics: ${{ inputs.reuse_graphics || false }}
     secrets: inherit
