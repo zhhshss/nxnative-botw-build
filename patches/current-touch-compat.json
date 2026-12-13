@@ -1,12 +1,12 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "ecd95a4b53207fbfc489e2d8815e4beb5a378ed219f2f5c1592ed0792991139c",
+  "patch_sha256": "458cf8dca091bb0252fd03a8c58593731c29cb4cb8224d5da4f0c7370ccf140e",
   "files": [
     {
       "path": "dm/games/01007EF00011E000/README.md",
       "before_sha256": "829cbe0813fe69eb18eba23448f8fa3e4773eea59fa57c52ed53f6dd857c5bcc",
-      "after_sha256": "c54add9903be5eeb4d8cf053c8ec0cb66ea40a7d8a97f4f870572e6a961adf5f"
+      "after_sha256": "da175526e872f88983cd051fa916a174b6f616d3c3e4d6787af67ec05ec9c28e"
     },
     {
       "path": "dm/games/01007EF00011E000/game.tsv",
@@ -372,6 +372,16 @@
       "path": "dm/ios/tools/build_ipa.sh",
       "before_sha256": "d39921efee82345e6942b366ab19b16ed417a9f7078324c3d56b7cd261513a28",
       "after_sha256": "9c07e48c9f9a6887277350095e94bb72db89ee0905d3f4374eeb245e037f544e"
+    },
+    {
+      "path": "dm/tools/graphics_pack.py",
+      "before_sha256": "c9689187040e17dadac621ad6a7276af754861d121cee51117507108b3a3048c",
+      "after_sha256": "aac830df1a42cffcb2f6c1b990538c2dd2ece95ae427b561b6a606af8d73a179"
+    },
+    {
+      "path": "dm/tools/tests/test_graphics_pack.py",
+      "before_sha256": "82f15d068bc99475148d765f868d53123d67de1e805db19ae3be28d2c3c86ce1",
+      "after_sha256": "ab50425f2062fae7ce311031b7681a68dd7e7c55c250fa7983fd9a12aec341d1"
     },
     {
       "path": "scripts/build_ipa_from_nsp.py",

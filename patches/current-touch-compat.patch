@@ -1,8 +1,8 @@
 diff --git a/dm/games/01007EF00011E000/README.md b/dm/games/01007EF00011E000/README.md
-index cd76c21..952f838 100644
+index cd76c21..7be6a74 100644
 --- a/dm/games/01007EF00011E000/README.md
 +++ b/dm/games/01007EF00011E000/README.md
-@@ -595,6 +595,22 @@ mode and the validated native owner; controller input is unchanged.
+@@ -595,6 +595,24 @@ mode and the validated native owner; controller input is unchanged.
  Validation and evidence for this follow-up are recorded in the
  [acceptance tracker](../../../docs/botw-menu-touch-progress.md#category-jumps-and-gameplay-prompts-2026-10-31).
  
@@ -12,7 +12,9 @@ index cd76c21..952f838 100644
 +use the existing graphics chain `ca8b9c5b4e34`. Independent point-based buttons,
 +named layout transfer, shortcut controls, inventory equip gestures and Divine
 +Beast map controls retain the validated NXROM importer, save library, movie fit
-+and frame-step recovery.
++and frame-step recovery. Compatibility hashing excludes the input-only
++`DM_GAME_CAMERA_LOOK_COMPOSE` define; renderer constants and shader tables
++remain part of the contract, so the existing graphics package stays usable.
 +
 +R and ZR can own both a held button and a relative camera contact. The
 +`DmGamepad` look-start guard now accepts those trigger owners while rejecting
@@ -18565,6 +18567,40 @@ index 052686b..c43503f 100644
  if [ "$GFXAPI" = vulkan ] || [ "$GFXAPI" = gl ]; then cp "$GD/shader_map.tsv" "$GD/pso_manifest.tsv" Gen/dm/ || die "copy shader tables"   # empty NVN tables: the NVN layer draws nothing
  else cp "$GD/shader_map.tsv" "$GD/pso_manifest.tsv" "$GD/c1_full.tsv" Gen/dm/ || die "copy shader tables"
    if [ -f "$GD/cb_extent.tsv" ]; then cp "$GD/cb_extent.tsv" Gen/dm/ || die "copy cb_extent.tsv"; else t "no $GD/cb_extent.tsv: the host copies whole uniform bindings"; fi
+diff --git a/dm/tools/graphics_pack.py b/dm/tools/graphics_pack.py
+index 0c2399c..639a0f8 100644
+--- a/dm/tools/graphics_pack.py
++++ b/dm/tools/graphics_pack.py
+@@ -72,7 +72,10 @@ def requirements(game, build, api, library, tables, external=True, minimum=MINIM
+     sys.path.insert(0, str(repo / 'dm/games'))
+     import game as game_module
+     profile = game_module.load(game)
+-    h.update('\n'.join(line for line in game_module.header(profile).splitlines() if line.startswith('#define ')).encode())
++    # Touch/gyro composition changes input handling, not the renderer or shader ABI.
++    h.update('\n'.join(line for line in game_module.header(profile).splitlines()
++                       if line.startswith('#define ') and
++                       not line.startswith('#define DM_GAME_CAMERA_LOOK_COMPOSE ')).encode())
+     h.update(json.dumps([r for r in getattr(profile, 'rows', []) if r[0].startswith(('nvn_', 'shader_'))], separators=(',', ':')).encode())
+     compatibility = dict(game=game.upper(), build=build, platform='ios', api=api,
+                          chain=chain, library=library, contract=h.hexdigest())
+diff --git a/dm/tools/tests/test_graphics_pack.py b/dm/tools/tests/test_graphics_pack.py
+index 859db5a..f1d53f6 100644
+--- a/dm/tools/tests/test_graphics_pack.py
++++ b/dm/tools/tests/test_graphics_pack.py
+@@ -205,6 +205,13 @@ int main(int argc,char **argv) { @autoreleasepool {
+         with patch.dict(sys.modules, game=game):
+             args = ('01007EF00011E000', 'v1114112', 'nvn', 'b-fixture', self.tables)
+             first = gp.requirements(*args, repo=repo)
++            game.header = lambda _: '#define DM_GAME_X 1\n#define DM_GAME_CAMERA_LOOK_COMPOSE experimental-input\n'
++            self.assertEqual(gp.requirements(*args, repo=repo)['series'], first['series'])
++            game.header = lambda _: '#define DM_GAME_X 1\n#define DM_GAME_CAMERA_LOOK_COMPOSE another-input-mode\n'
++            self.assertEqual(gp.requirements(*args, repo=repo)['series'], first['series'])
++            game.header = lambda _: '#define DM_GAME_X 2\n#define DM_GAME_CAMERA_LOOK_COMPOSE experimental-input\n'
++            self.assertNotEqual(gp.requirements(*args, repo=repo)['series'], first['series'])
++            game.header = lambda _: '#define DM_GAME_X 1\n'
+             ui.write_text('new UI')
+             self.assertEqual(gp.requirements(*args, repo=repo)['series'], first['series'])
+             render.write_text('another renderer contract')
 diff --git a/scripts/build_ipa_from_nsp.py b/scripts/build_ipa_from_nsp.py
 index 32c0138..599d27f 100644
 --- a/scripts/build_ipa_from_nsp.py
