@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "fea1b4e9a70bb5e984d7e905639873e9062271945dc28561e806dcf01853598b",
+  "patch_sha256": "5245b70515bb52b309eaca4a818797f17e83ce88386f07c25587b2ced3bf74ff",
   "files": [
     {
       "path": "dm/games/01007EF00011E000/patches.py",
@@ -326,7 +326,7 @@
     {
       "path": "dm/ios/tests/build_launcher_harness.sh",
       "before_sha256": "4b61aac254005855ecf779702528053ec4786990f519dabd85b53fbee6f8dd9a",
-      "after_sha256": "738b2fcdba5ead74b615ab51f047a60fd630d0cc710d2329e1d45967d9aad3cf"
+      "after_sha256": "c7bb0db6c26e3e39da3b9c107c040a6530bbf289c3548ccacd814ba26b9ad4e4"
     },
     {
       "path": "dm/ios/tests/ios_look_harness.m",
@@ -341,7 +341,7 @@
     {
       "path": "dm/ios/tests/launcher_resource_harness.m",
       "before_sha256": "37bfa42857acdb9c09a8c28365e25f946e3e3a9633a5243bbab5cec13b994091",
-      "after_sha256": "5333ef40f42e14a4ea47a3849a002767b5ddaeca369c376e280a37c2b5305cc2"
+      "after_sha256": "95d0bf7733cdfcfd319fb16afb1a2636f4bc56faef5492db9f290e91fb07cd1c"
     },
     {
       "path": "dm/ios/tests/launcher_storage_check.swift",
