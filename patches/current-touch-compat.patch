@@ -18562,7 +18562,7 @@ index 78f699a..7c6a9d4 100644
  cp "$DATA/Documents/botw-shield-drag.png" "$WORK/botw-shield-drag.png"
  cp "$DATA/Documents/botw-left-drag.png" "$WORK/botw-left-drag.png"
 diff --git a/dm/ios/tests/test_romfs_startup.py b/dm/ios/tests/test_romfs_startup.py
-index 57db4a3..7b0c74f 100644
+index 57db4a3..08098e5 100644
 --- a/dm/ios/tests/test_romfs_startup.py
 +++ b/dm/ios/tests/test_romfs_startup.py
 @@ -24,6 +24,8 @@ class Startup(unittest.TestCase):
@@ -18574,7 +18574,7 @@ index 57db4a3..7b0c74f 100644
                            'static NSString *fixture_doc, *fixture_tmp, *fixture_bundle;\n#define DM_GAME_ROMFS_MARKER "marker"\n'
                            'static int g_boot_ok, g_argc; static char **g_argv;\n'
                            'static void dm_host_preload_start(int argc, char **argv) { (void)argc; (void)argv; }\n'
-@@ -39,16 +41,38 @@ class Startup(unittest.TestCase):
+@@ -39,16 +41,39 @@ class Startup(unittest.TestCase):
                            '\nstatic void romfs_identity_report(NSString *doc) { (void)doc; }\n'
                            'int main(int argc, char **argv) { @autoreleasepool { if (argc < 3) return 2;\n'
                            'fixture_doc = @(argv[1]); fixture_tmp = @(argv[2]); fixture_bundle = argc > 3 ? @(argv[3]) : @"/nonexistent-fixture";\n'
@@ -18609,7 +18609,8 @@ index 57db4a3..7b0c74f 100644
 +            result = subprocess.run([str(self.locator), str(doc), str(tmp)], env=env, capture_output=True, text=True)
 +            mounted = library / 'saves/default/save'
 +            self.assertEqual(result.returncode, 0, result.stderr)
-+            self.assertIn(f'fixture save:{mounted}\n', result.stderr)
++            reported = next(line.removeprefix('fixture save:') for line in result.stderr.splitlines() if line.startswith('fixture save:'))
++            self.assertEqual(Path(reported).resolve(), mounted.resolve())
 +            self.assertEqual((mounted / '0/game_data.sav').read_bytes(), b'legacy progress')
  
      def test_invalid_image_preserves_working_folder_and_valid_image_replaces_it(self):

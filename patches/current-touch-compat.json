@@ -1,7 +1,7 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "6f529aea07c21131e56ac6115031d0b35bfb9ed87dce6263115fa2e777862f03",
+  "patch_sha256": "fea1b4e9a70bb5e984d7e905639873e9062271945dc28561e806dcf01853598b",
   "files": [
     {
       "path": "dm/games/01007EF00011E000/patches.py",
@@ -361,7 +361,7 @@
     {
       "path": "dm/ios/tests/test_romfs_startup.py",
       "before_sha256": "34d14a943e6089fcba93dcc4fa4c06731a0d3b8b5cd3ebd9482f87601bf47d8d",
-      "after_sha256": "4f636ba12324697b4c7449b3e599dddb2026b81c8a3d45f69c1bd87a3b62040e"
+      "after_sha256": "0fbd746378218852995f6f80b02eb7be639bc699145be6be3061f4180bac0587"
     },
     {
       "path": "dm/ios/tools/build_ipa.sh",
