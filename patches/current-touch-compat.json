@@ -1,8 +1,13 @@
 {
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "shader_chain": "ca8b9c5b4e34",
-  "patch_sha256": "670562959fd8cb3065f0d98f390ae434ae72bc3b98f2c8389b0489b9b55c48df",
+  "patch_sha256": "ecd95a4b53207fbfc489e2d8815e4beb5a378ed219f2f5c1592ed0792991139c",
   "files": [
+    {
+      "path": "dm/games/01007EF00011E000/README.md",
+      "before_sha256": "829cbe0813fe69eb18eba23448f8fa3e4773eea59fa57c52ed53f6dd857c5bcc",
+      "after_sha256": "c54add9903be5eeb4d8cf053c8ec0cb66ea40a7d8a97f4f870572e6a961adf5f"
+    },
     {
       "path": "dm/games/01007EF00011E000/game.tsv",
       "before_sha256": "aed0f90af8b43441abde1d3272da7231b84cd6b295820415d2fca48f9adabc43",

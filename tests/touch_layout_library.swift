@@ -36,7 +36,7 @@ import Foundation
         let all = try JSONDecoder().decode(BotwTouchLayoutsFile.self, from: data)
         check(all.layouts.count == 3 && all.game == "01007EF00011E000", "library export contains every entry and identifies BOTW")
         try model.importTouchLayouts(data, normalArea: .normal, compactArea: .compact)
-        check(model.touchLayouts.count == 6 && model.touchLayouts.last?.name == "Default", "JSON import preserves the existing library and adds every exported entry")
+        check(model.touchLayouts.count == 6 && model.touchLayouts.last?.name == "Default (2)" && model.selectedTouchLayoutID == copied, "JSON import adds every exported entry, gives duplicate names a suffix and preserves the selection")
         let before = model.touchLayouts.map(\.id)
         do { try model.importTouchLayouts(Data("invalid JSON".utf8), normalArea: .normal, compactArea: .compact); fatalError("invalid import accepted") }
         catch { check(model.touchLayouts.map(\.id) == before, "invalid JSON leaves every existing layout unchanged") }

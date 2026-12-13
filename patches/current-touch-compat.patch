@@ -1,3 +1,30 @@
+diff --git a/dm/games/01007EF00011E000/README.md b/dm/games/01007EF00011E000/README.md
+index cd76c21..952f838 100644
+--- a/dm/games/01007EF00011E000/README.md
++++ b/dm/games/01007EF00011E000/README.md
+@@ -595,6 +595,22 @@ mode and the validated native owner; controller input is unchanged.
+ Validation and evidence for this follow-up are recorded in the
+ [acceptance tracker](../../../docs/botw-menu-touch-progress.md#category-jumps-and-gameplay-prompts-2026-10-31).
+ 
++### Touch and launcher update (resolved)
++
++The touch and launcher changes from `ae275e9e054fa90258295a70fed732c6f54fddca`
++use the existing graphics chain `ca8b9c5b4e34`. Independent point-based buttons,
++named layout transfer, shortcut controls, inventory equip gestures and Divine
++Beast map controls retain the validated NXROM importer, save library, movie fit
++and frame-step recovery.
++
++R and ZR can own both a held button and a relative camera contact. The
++`DmGamepad` look-start guard now accepts those trigger owners while rejecting
++duplicate starts for the active finger. Missed End/Cancel recovery also checks
++the trigger's camera contact. The native host suites and real UIKit handler
++regression pass; the latter reports zero failures with 71 look sessions. Movie
++viewport and 20/30/60 recovery checks pass. Physical-device gameplay remains
++unverified.
++
+ ## Frame rate
+ 
+ ### The frame step (current)
 diff --git a/dm/games/01007EF00011E000/game.tsv b/dm/games/01007EF00011E000/game.tsv
 index 1e939d6..ed2deda 100644
 --- a/dm/games/01007EF00011E000/game.tsv
