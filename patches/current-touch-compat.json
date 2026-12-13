@@ -548,7 +548,7 @@
       },
       {
         "path": "dm/tools/botw_touch_assets.py",
-        "sha256": "ad8b58b6b2dd97f67b9a9e2845d541d4a230ff5100a523cda3d58f58992f3c66"
+        "sha256": "968aeb1ab10b2c091b364ff58cf3f68903c4b3b264117b4ece176039363aed5a"
       },
       {
         "path": "dm/tools/tests/test_botw_touch_assets.py",

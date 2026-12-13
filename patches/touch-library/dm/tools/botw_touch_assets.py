@@ -83,7 +83,13 @@ def png(width, height, alpha):
 def prepare(root, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    source = romfs.Path(root) / 'Pack/Bootup.pack'
+    # --romfs separate combines the base RomFS and DLC into a DMROMFS1 image.
+    # That image exposes the original game files below ``romfs/`` while a
+    # directly extracted RomFS folder exposes ``Pack/`` at its root.
+    source = romfs.Path(root)
+    if (source / 'romfs/Pack').is_dir():
+        source = source / 'romfs'
+    source = source / 'Pack/Bootup.pack'
     # Include source identity in the stamp: another version must be extracted.
     stat = source.stat()
     stamp = f'{Path(__file__).stat().st_mtime_ns}:{root}:{stat.st_size}:{stat.st_mtime_ns}\n'
