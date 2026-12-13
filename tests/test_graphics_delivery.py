@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 import zipfile
 
-from scripts import fetch_ipa, shader_cache
+from scripts import fetch_ipa, select_graphics_package, shader_cache
 
 
 class GraphicsDeliveryTests(unittest.TestCase):
@@ -48,6 +48,34 @@ class GraphicsDeliveryTests(unittest.TestCase):
         output = self.root / "input.enc"
         shader_cache.encrypt_archive(self.package, output, expected, self.password.encode(), kind=kind)
         return output.read_bytes(), expected
+
+    def test_package_selector_skips_incompatible_old_version(self):
+        output = self.root / "out"
+        output.mkdir()
+        app = self.root / "app.ipa"
+        with zipfile.ZipFile(app, "w") as archive:
+            archive.writestr("Payload/DmIOS.app/dm/graphics-required.json", json.dumps(self.required))
+
+        current = self.required
+        self.required = dict(current, series="old-series")
+        (output / "BOTW-iPad-Touch.graphics.v1.zip").write_bytes(self.package_bytes())
+        self.required = current
+        expected = output / "BOTW-iPad-Touch.graphics.v2.zip"
+        expected.write_bytes(self.package_bytes())
+
+        selected = select_graphics_package.select_graphics_package(output, app)
+        self.assertEqual(selected, expected)
+
+    def test_package_selector_rejects_when_no_candidate_matches(self):
+        output = self.root / "out"
+        output.mkdir()
+        app = self.root / "app.ipa"
+        with zipfile.ZipFile(app, "w") as archive:
+            archive.writestr("Payload/DmIOS.app/dm/graphics-required.json", json.dumps(self.required))
+        self.required = dict(self.required, series="old-series")
+        (output / "BOTW-iPad-Touch.graphics.v1.zip").write_bytes(self.package_bytes())
+        with self.assertRaisesRegex(ValueError, "no versioned graphics ZIP matches"):
+            select_graphics_package.select_graphics_package(output, app)
 
     def test_original_graphics_zip_authenticated_roundtrip(self):
         payload = self.package_bytes()

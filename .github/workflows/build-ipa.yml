@@ -323,7 +323,8 @@ jobs:
       - name: Publish the independent graphics package
         run: |
           set -euo pipefail
-          package=$(python3 -c 'from pathlib import Path; import os; files=list((Path(os.environ["RUNNER_TEMP"])/"out").glob("*.graphics.v*.zip")); assert len(files)==1,files; print(files[0])')
+          package=$(python3 scripts/select_graphics_package.py \
+            --directory "$RUNNER_TEMP/out" --ipa "$RUNNER_TEMP/out/BOTW-iPad-Touch.ipa")
           sha=$(shasum -a 256 "$package" | awk '{print $1}')
           printf '%s  %s\n' "$sha" "$RUNNER_TEMP/out/BOTW-iPad-Touch.graphics.zip"
           if [ -n "${R2_BUCKET:-}" ]; then
