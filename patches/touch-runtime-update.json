@@ -1,0 +1,194 @@
+{
+  "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
+  "base_patch": "touch-performance-backport.patch",
+  "base_patch_sha256": "588f88a1a3023413408ca7c7cb71926b02048b718d679e5383f0d42455d09b92",
+  "patch_sha256": "358ae878ce71f5ae4f988b27a61f7da78f5b89c82de63fb17380918ccc66634a",
+  "upstream_commits": [
+    "c15f5ec6ac6599b0fd8595e532ccc71cb125d5f5"
+  ],
+  "description": "Integrate asynchronous presentation, resume recovery, texture reclamation, native 30 GPU activity and custom LUTs. Reuse two reviewed shader inventories.",
+  "files": [
+    {
+      "path": "dm/games/settings.tsv",
+      "before_sha256": "ffc8f7e5b805d7cc69f031893ad69341beb73af355497fc8522647107808b629",
+      "after_sha256": "88cf84ed95d77b3e340556872da6ac420b1fd2c9d2ae58a777e63981093f55fe"
+    },
+    {
+      "path": "dm/gfx/msl/present.metal",
+      "before_sha256": "11819ead2657b36611b24d8d5f993d3c26b3c5f98be7d6cb304661365f2d7856",
+      "after_sha256": "917d9d6794df45481020918d2993aeff83328fd8064c32d43e64174a538d30e5"
+    },
+    {
+      "path": "dm/gfx/nvn/hle_nvn.c",
+      "before_sha256": "9c32a53f45a9dcd34bf4634718a6dc2468f344ae35cf35437999c7f2994a0970",
+      "after_sha256": "f22f29262799187c1ad2d11e30f9150b5a6bc817391593179a8226bf9fe17ef7"
+    },
+    {
+      "path": "dm/gfx/nvn/host_msl.h",
+      "before_sha256": "980f80f14c4a60e662765c26ff8d8f552941cb9db5c086160eb28f74985289c0",
+      "after_sha256": "5f08144f9e4d40ec57a65527e40218cf295023a2f7a42ed9cd067501d7f8b0be"
+    },
+    {
+      "path": "dm/gfx/nvn/host_msl.m",
+      "before_sha256": "e69975a57a831776efc96cc4dba2fce4f7d34c650ba4138306256810bac607ad",
+      "after_sha256": "5de2747d3b02826370cef8fc20cd10f77aec8f9af2f25852760fefd8fe22eafe"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_bc.inc",
+      "before_sha256": "a8f8785276c389fe941e5d4215a694c5fb03b6c16528b814985c5eeb837ec834",
+      "after_sha256": "ff8ca1b39610da45d0fec2639c765c10f0996db4d7574768a3277990fcb3cc6b"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_fstep.h",
+      "before_sha256": "248a74299a48597b8ac2257ed99856be7bada19bc79786eda0e0a2b4f0028bd0",
+      "after_sha256": "106f62908bb30665b20c44e286aa0d00cab84651b5ba3ec0a2c8dd1cd42ecb2d"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_mtl.h",
+      "before_sha256": "0b07e4a6dc43fb01dd33362aeef472d5dd1595462e9f1e68263c9df6c777396e",
+      "after_sha256": "3dc7ed409e727334c88a37259b22b29e8eafbe367eee8f3627fd9e0cb88031a5"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_mtl.m",
+      "before_sha256": "9a3abf9fc6bd6a9d50b3c78559c0a99ad68fbdf39febf56e792f5aaa3b8d0665",
+      "after_sha256": "d50f046dd1fc48d65a52ccc43f91bbcfb90e93fd0ab2c60787fd71c19ac01e83"
+    },
+    {
+      "path": "dm/gfx/tests/t_bc.m",
+      "before_sha256": "c48ab6bca1489e03cfdeb6d9c6a5429d468d31415d2ff68821aea2d9c24d3e09",
+      "after_sha256": "3ccd6eac0895946aa30008dc3f149507b5ef16da39b92deec2f7621ac581bb01"
+    },
+    {
+      "path": "dm/gfx/tests/t_framegen.m",
+      "before_sha256": "9b75ccb3262da8b04ff1337a5ac4727b72ad2def706411b6a2bb182b0e54cbe4",
+      "after_sha256": "693428535f9b7b7649a1f93ec747815e6f0d629b58c3ad4b22d0e9b1762b00c8"
+    },
+    {
+      "path": "dm/gfx/tests/t_fstep.c",
+      "before_sha256": "97b17d3a6d5dd0014062eb45e1de948bff4ec15dc34232c4ed8d1d18ba8a6325",
+      "after_sha256": "677a8376c30c82c5cd603c5bc915d13c233e3676e63581c9852dc2ddc9b224a0"
+    },
+    {
+      "path": "dm/gfx/tests/t_present_crop.m",
+      "before_sha256": "de96d82f0a94bcd5b11c589b151ff3fc24a5204b26b6203f80ede71cfa3d2b55",
+      "after_sha256": "d4f6e535530ca3075dbd3213acb2c09df863cc362fe423877c49409e3d7c2e91"
+    },
+    {
+      "path": "dm/gfx/tools/host_msl.py",
+      "before_sha256": "e4a77ea44be5cd35b6ac0faf0e702b3d134eade48bce95148c6d57c6e5fac6b1",
+      "after_sha256": "7eb0cb47c86654c13b861abb7168196ae83274dcde503fdb3aa482e87d141714"
+    },
+    {
+      "path": "dm/host/hle_launcher_settings.c",
+      "before_sha256": "b3723c9d3da29b39a8aba7f916d2db4f38ab14be3d4c81c8ec21753de884a41d",
+      "after_sha256": "fd133dc25dc55765fd7e07b49c1a6ea5ddb95e3375833aa6e7698ae9247cfe8c"
+    },
+    {
+      "path": "dm/host/launcher_settings.h",
+      "before_sha256": "2a377b35c2b2247c7f8bb94ea36b70ceb3375a01385343e8065587da2902929d",
+      "after_sha256": "788e8ea9184742189c7b81f17a4fe05481869b5b54beac282a4ead9f01f4bbdf"
+    },
+    {
+      "path": "dm/host/module.modulemap",
+      "before_sha256": "65d7d607968871490d85a706d1b7c3ee6719cf39f87d5f111f2029446a70c5b7",
+      "after_sha256": "4cbd0f2877aa434ae8474659f1361169b9dd88d9d629c8e50eed970b98522938"
+    },
+    {
+      "path": "dm/host/tests/Makefile",
+      "before_sha256": "2ad350cbf9e0ddff8fa1c55d3a0569dbd83f54973a380e3559ac7e4eed133dd9",
+      "after_sha256": "49c8fda43ad487b9e0161749cb7e8de8f254f3f8d671128ef8b81c29ffc92ad2"
+    },
+    {
+      "path": "dm/host/tests/t_launcher_settings.c",
+      "before_sha256": "3a2ea228bf6efba345dd950ab23485a8952275d99fa591da0d7b7032daa65be8",
+      "after_sha256": "d0a418d17cce2f6cb11f1bf660c25ccca1603bb883448966d7e34d25e4028dac"
+    },
+    {
+      "path": "dm/ios/Sources/GraphicsPack.m",
+      "before_sha256": "cd6bf13fc9be6c4e3db86cf6aa1d62c3d249337771fc32fc6bb38b424ff0da8d",
+      "after_sha256": "dcb7f0bffa717c13ecfd40bb7201e755412d87ed68afb8ca9fbb9eab6d2b16bb"
+    },
+    {
+      "path": "dm/ios/Sources/LauncherRow.swift",
+      "before_sha256": "55e9edd638da1db1ad0ec92171830fc84fafbd00995641dfe1838c26f415e11e",
+      "after_sha256": "5a5643e9fe0d2b0fabdebf200c2f503319527af83732ed59d368150fd567975c"
+    },
+    {
+      "path": "dm/ios/Sources/LauncherSettings.swift",
+      "before_sha256": "1127c59211b2c95dfc1e23ff747a398f6f2e848a922445a049572655b786f177",
+      "after_sha256": "462022c0be686c53b976da53dd4814e0418501806a4998e607877e2587671c00"
+    },
+    {
+      "path": "dm/ios/Sources/en.lproj/Localizable.strings",
+      "before_sha256": "30b3063dd49248935dcddb278d4d14320b6ccea642de080b305bd45f567bb809",
+      "after_sha256": "5b1e74638f9216dc46a7dbaf4f3c88548fbcdd730c100063d6ca5cb438cbcc8a"
+    },
+    {
+      "path": "dm/ios/Sources/front_ios.m",
+      "before_sha256": "4fc69a31c718d2f5a9de5b7bd2c83770a128dd5d20ddc0e9b3cc829ec25681a2",
+      "after_sha256": "0773302d3eadcb33e8297bc48e7cf2b25de9b65e6805da2ddaae54f95670c779"
+    },
+    {
+      "path": "dm/ios/Sources/zh-Hans.lproj/Localizable.strings",
+      "before_sha256": "2ca04d61489f30b292bd06717f0f8723b1b0295b18ec7691352b8736bb33f8ea",
+      "after_sha256": "57b554db0505897c365e2703170ab9bc5cdecd8a1c6e466341e8be7704bd91c9"
+    },
+    {
+      "path": "dm/ios/tests/launcher_storage_check.swift",
+      "before_sha256": "ba94f9ded324259b7430c95ca0c2bd51d32692e6b355775d24fc6a0937db37e9",
+      "after_sha256": "80c7b110531b628ddea8c18d99b63f8764044ac9c55dd7c3d97b87deccd5adae"
+    },
+    {
+      "path": "dm/tools/graphics_pack.py",
+      "before_sha256": "aac830df1a42cffcb2f6c1b990538c2dd2ece95ae427b561b6a606af8d73a179",
+      "after_sha256": "5c39f6f54b27d26606c8513e6a854ba90db0c655cad7733f4f5a6bda2d714d4f"
+    },
+    {
+      "path": "dm/tools/tests/test_graphics_pack.py",
+      "before_sha256": "ab50425f2062fae7ce311031b7681a68dd7e7c55c250fa7983fd9a12aec341d1",
+      "after_sha256": "6ccbcf4d4441218057e784eaba97d60b4913daf2cdde78ecfd62dc7c8a82ac71"
+    }
+  ],
+  "runtime_library": [
+    {
+      "path": "dm/gfx/luts/README.md",
+      "sha256": "2cb9b5f34f092d7c597a1a81cf51bbc011d0203eaf078e988133883881952fc8"
+    },
+    {
+      "path": "dm/gfx/luts/cinematic.cube",
+      "sha256": "b1323d428e161b558e7e2f57b6d33b02ef8806f178b521107ccaa4c543fcb498"
+    },
+    {
+      "path": "dm/gfx/msl/native30_idle.metal",
+      "sha256": "644f3c96af2846dceb4ebdf132d12061b786b60b9b6166b3dbd26f1946aba1f6"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_fg.inc",
+      "sha256": "09387e79ccb4ec4daef4de1125bb7cddb5a98e8aaef83854008c977df3103512"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_native30_idle.inc",
+      "sha256": "2d742710e0d3ae09cda1fbc502cf90fc2f9c5648d3d99e17409b8cc167d2ef88"
+    },
+    {
+      "path": "dm/gfx/nvn/nvn_texture_policy.h",
+      "sha256": "11edb4a31ba0bca8e06f808f2cc55a53bf6332b4f04b64dcb6f2f319325649ee"
+    },
+    {
+      "path": "dm/gfx/nvn/present_filter.h",
+      "sha256": "7b1feb1ac9c1f975fb40f780fa2df87422af7b8141ad11a96928759994874ba8"
+    },
+    {
+      "path": "dm/gfx/tests/t_texture_policy.c",
+      "sha256": "8036b30f3c1cc90b202abb24939d5f804800f995e5ff65514a71c9a72e634c56"
+    },
+    {
+      "path": "dm/host/picture_lut.h",
+      "sha256": "df1469377e7ba3e2c0075c2231ba0f046f7ee9538dfb82dd32b987c3347174ca"
+    },
+    {
+      "path": "dm/host/tests/t_picture_lut.c",
+      "sha256": "40422020c44b97092bcc03ad185d3f4515fadaa47b96f425fe9a980f3ead0ef1"
+    }
+  ]
+}

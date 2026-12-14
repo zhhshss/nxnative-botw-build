@@ -27,14 +27,28 @@ class CurrentTouchSourceTests(unittest.TestCase):
         cls.performance_patch = prepare_touch_upstream.source.PATCH_ROOT / "touch-performance-backport.patch"
         cls.performance_manifest = json.loads(cls.performance_patch.with_suffix(".json").read_text())
 
+        cls.runtime_patch = prepare_touch_upstream.source.PATCH_ROOT / "touch-runtime-update.patch"
+        cls.runtime = json.loads(cls.runtime_patch.with_suffix(".json").read_text())
+        cls.runtime_after = {r["path"]: r["after_sha256"] for r in cls.runtime["files"]}
+
     def fixture(self, root):
+        for record in self.runtime["files"]:
+            original = self.source / record["path"]
+            self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(), record["after_sha256"])
+            path = root / record["path"]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(original, path)
+        subprocess.run(["git", "apply", "--reverse", str(self.runtime_patch)], cwd=root, capture_output=True, check=True)
+        for record in self.runtime["files"]:
+            self.assertEqual(hashlib.sha256((root / record["path"]).read_bytes()).hexdigest(), record["before_sha256"])
         performance_after = {r["path"]: r["after_sha256"] for r in self.performance_manifest["files"]}
         for record in self.manifest["files"]:
-            original = self.source / record["path"]
+            original = (root if record["path"] in self.runtime_after else self.source) / record["path"]
             expected = performance_after.get(record["path"], record["after_sha256"])
             self.assertEqual(hashlib.sha256(original.read_bytes()).hexdigest(), expected)
             path = root / record["path"]; path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(original, path)
+            if original != path:
+                shutil.copyfile(original, path)
         subprocess.run(["git", "apply", "--reverse", str(self.performance_patch)], cwd=root, capture_output=True, check=True)
         for record in self.performance_manifest["files"]:
             self.assertEqual(hashlib.sha256((root / record["path"]).read_bytes()).hexdigest(), record["before_sha256"])
@@ -48,6 +62,10 @@ class CurrentTouchSourceTests(unittest.TestCase):
             performance = prepare_touch_upstream.apply_performance_backport(root, self.engine)
             self.assertTrue(result["strict_replay_verified"])
             self.assertTrue(performance["strict_replay_verified"])
+            runtime = prepare_touch_upstream.apply_runtime_update(root, self.engine)
+            self.assertTrue(runtime["strict_replay_verified"])
+            for record in self.runtime["files"] + self.runtime["runtime_library"]:
+                self.assertEqual((root / record["path"]).read_bytes(), (self.source / record["path"]).read_bytes())
             for record in self.manifest["files"]:
                 self.assertEqual((root / record["path"]).read_bytes(), (self.source / record["path"]).read_bytes())
 
@@ -59,6 +77,8 @@ class CurrentTouchSourceTests(unittest.TestCase):
             self.assertTrue(result["strict_replay_verified"])
             for record in self.performance_manifest["files"]:
                 self.assertEqual(hashlib.sha256((root / record["path"]).read_bytes()).hexdigest(), record["after_sha256"])
+            prepare_touch_upstream.apply_runtime_update(root, self.engine)
+            for record in self.performance_manifest["files"]:
                 self.assertEqual((root / record["path"]).read_bytes(), (self.source / record["path"]).read_bytes())
 
     def test_performance_backport_guards_run_before_resource_setup(self):
@@ -84,14 +104,14 @@ class CurrentTouchSourceTests(unittest.TestCase):
 
     def test_legacy_importer_restoration_uses_only_the_reviewed_original_bytes(self):
         for record in self.manifest["legacy_files"]:
-            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
+            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), self.runtime_after.get(record["path"], record["sha256"]))
 
     def test_save_library_uses_the_reviewed_snapshot(self):
         library = self.manifest["save_library"]
         recorded = json.loads((self.source / "provenance.json").read_text())["save_library"]
         self.assertEqual(recorded, library)
         for record in library["files"]:
-            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
+            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), self.runtime_after.get(record["path"], record["sha256"]))
 
 
     def test_touch_update_retains_exact_bundled_sources_and_original_graphics_chain(self):
@@ -100,7 +120,7 @@ class CurrentTouchSourceTests(unittest.TestCase):
         self.assertEqual(recorded, library)
         self.assertEqual(library["source_commit"], "ae275e9e054fa90258295a70fed732c6f54fddca")
         for record in library["files"]:
-            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), record["sha256"])
+            self.assertEqual(hashlib.sha256((self.source / record["path"]).read_bytes()).hexdigest(), self.runtime_after.get(record["path"], record["sha256"]))
         self.assertIn('#define DMSH_CHAIN "ca8b9c5b4e34"', (self.source / "dm/gfx/nvn/dmsh_chain.h").read_text())
 
 

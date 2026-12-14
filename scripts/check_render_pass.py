@@ -32,6 +32,12 @@ def check(stage: Path, output: Path):
     tests = stage / "dm/gfx/tests"
     run(["make", "-C", tests, f"GAME={GAME}", "-j2", *GPU_TARGETS, "t_fstep", "t_framegen_step",
          "t_feedback_stats_tsan", "t_present_crop"], output / "compile.log")
+    run(["make", "-C", stage / "dm/host/tests", f"GAME={GAME}", f"B={output / 'host'}", "picture-lut"],
+        output / "lut-parse.log")
+    run(["clang", "-std=c11", "-Wall", "-Wextra", "-Werror", tests / "t_texture_policy.c",
+         "-o", output / "texture-policy"], output / "texture-compile.log")
+    run([output / "texture-policy"], output / "texture-policy.log", timeout=60)
+    run(["python3", Path(__file__).with_name("check_async_policy.py"), stage], output / "async-policy.log")
     run([tests / "t_fstep"], output / "frame-step.log", timeout=60)
     run([tests / "t_present_crop", "--movie-viewport"], output / "movie-viewport.log", timeout=60)
     run([tests / "t_present_crop", "--movie-custom-viewport"], output / "movie-custom-viewport.log", timeout=60)
@@ -50,6 +56,7 @@ def check(stage: Path, output: Path):
     run(["clang", "-fobjc-arc", probe, "-framework", "Metal", "-framework", "Foundation", "-o", binary], output / "probe-compile.log")
     capability = json.loads(subprocess.check_output([binary], text=True))
     if capability["metal4"]:
+        run([tests / "t_present_crop", "--picture-lut"], output / "picture-lut.log", timeout=120)
         for target in GPU_TARGETS:
             run(["make", "-C", tests, f"GAME={GAME}", "check_" + target], output / (target + ".log"))
         gpu_result = "passed"

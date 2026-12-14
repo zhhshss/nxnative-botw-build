@@ -76,12 +76,20 @@ def apply_compatibility(stage: Path, engine) -> dict:
 
 def apply_performance_backport(stage: Path, engine) -> dict:
     """Apply the small reviewed upstream optimization after compatibility fixes."""
-    patch_path = source.PATCH_ROOT / "touch-performance-backport.patch"
+    return _apply_backport(stage, engine, "touch-performance-backport.patch", "current-touch-compat.patch")
+
+
+def apply_runtime_update(stage: Path, engine) -> dict:
+    return _apply_backport(stage, engine, "touch-runtime-update.patch", "touch-performance-backport.patch")
+
+
+def _apply_backport(stage: Path, engine, filename: str, previous: str) -> dict:
+    patch_path = source.PATCH_ROOT / filename
     manifest_path = patch_path.with_suffix(".json")
     patch, manifest_bytes = patch_path.read_bytes(), manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
     if (manifest["source_commit"] != TOUCH_PIN or
-            manifest["base_patch"] != "current-touch-compat.patch" or
+            manifest["base_patch"] != previous or
             manifest["base_patch_sha256"] != source.digest((source.PATCH_ROOT / manifest["base_patch"]).read_bytes()) or
             manifest["patch_sha256"] != source.digest(patch)):
         raise source.PreparationError("Touch performance backport identity mismatch")
@@ -108,14 +116,27 @@ def apply_performance_backport(stage: Path, engine) -> dict:
         if source.digest(after) != record["after_sha256"]:
             raise source.PreparationError("Touch performance backport result differs: " + target)
         pending.append((path, after))
+    library = manifest.get("runtime_library", [])
+    added = set()
+    for item in library:
+        name = source.safe_relative(item["path"])
+        target = stage / name
+        if name in added or target.exists() or target.is_symlink():
+            raise source.PreparationError("Unexpected runtime source: " + name)
+        data = (source.PATCH_ROOT / "runtime-library" / name).read_bytes()
+        if source.digest(data) != item["sha256"]:
+            raise source.PreparationError("Runtime source differs: " + name)
+        pending.append((target, data))
+        added.add(name)
     for path, after in pending:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(after)
     provenance = stage / "build-provenance"
     (provenance / patch_path.name).write_bytes(patch)
     (provenance / manifest_path.name).write_bytes(manifest_bytes)
     return {"patch": patch_path.name, "patch_sha256": source.digest(patch),
             "manifest_sha256": source.digest(manifest_bytes), "files": records,
-            "upstream_commits": manifest.get("upstream_commits", []),
+            "runtime_library": library, "upstream_commits": manifest.get("upstream_commits", []),
             "description": manifest.get("description", ""), "strict_replay_verified": True}
 
 
@@ -143,6 +164,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
         restore_files(temporary, touch_library["files"], source.PATCH_ROOT / "touch-library")
         compatibility = apply_compatibility(temporary, engine)
         performance = apply_performance_backport(temporary, engine)
+        runtime = apply_runtime_update(temporary, engine)
         header = temporary / "dm/gfx/nvn/dmsh_chain.h"
         if f'#define DMSH_CHAIN "{CHAIN}"' not in header.read_text():
             raise source.PreparationError("The current source has an unexpected shader chain")
@@ -153,7 +175,7 @@ def prepare(upstream: Path, legacy: Path | None, fork: Path, output: Path, lite=
                                       "source": "checkout" if legacy is not None else "bundled snapshot"},
                       "save_library": save_library, "touch_library": touch_library,
                       "compatibility_patch": compatibility, "copied": copied,
-                      "performance_backport": performance,
+                      "performance_backport": performance, "runtime_update": runtime,
                       "limitations": {"game_data_included": False, "device_tested": False, "shader_binaries_included": False}}
         (temporary / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
         os.replace(temporary, output)
