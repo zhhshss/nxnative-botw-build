@@ -225,7 +225,7 @@ static void native30_idle_frame(unsigned *hold, double game_gpu_ms) {
         [g_snap_ev notifyListener:g_native30_snap_listener atValue:snap block:^(id<MTLSharedEvent> event, uint64_t value) {
             native30_idle_wake();
         }];
-    } if (!failed) native30_idle_wake();
+    } else native30_idle_wake();
 }
 static void native30_idle_diag(uint64_t frame) {
     if (!ws_on() || !atomic_load(&g_native30_idle_started) || !frame || frame % 300) return;

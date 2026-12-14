@@ -109,3 +109,5 @@ assert 'atomic_fetch_add(&g_fg_confirmed_displayed, 1)' in src
 assert metal.index('static uint64_t bp_now(void)') < metal.index('#include "nvn_native30_idle.inc"')
 assert src.count('slot->arguments, 1, 0)')==1 and src.count('slot->arguments, 2, 0)')==1
 assert 'mtl_framegen_resume()' in (root/'dm/gfx/nvn/hle_nvn.c').read_text()
+# A pending snapshot must wake the worker only through its event listener.
+assert '} else native30_idle_wake();' in section(idle, 'static void native30_idle_frame', 'static void native30_idle_diag')

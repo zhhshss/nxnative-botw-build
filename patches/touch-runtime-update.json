@@ -2,7 +2,7 @@
   "source_commit": "c671dd0b27f4ee4691d26e86dd7ad9de58c9f577",
   "base_patch": "touch-performance-backport.patch",
   "base_patch_sha256": "588f88a1a3023413408ca7c7cb71926b02048b718d679e5383f0d42455d09b92",
-  "patch_sha256": "358ae878ce71f5ae4f988b27a61f7da78f5b89c82de63fb17380918ccc66634a",
+  "patch_sha256": "9a2a6b11fa2e566f85753843571add7d75a32043589f337934f51ec291e0c8e6",
   "upstream_commits": [
     "c15f5ec6ac6599b0fd8595e532ccc71cb125d5f5"
   ],
@@ -141,7 +141,7 @@
     {
       "path": "dm/tools/graphics_pack.py",
       "before_sha256": "aac830df1a42cffcb2f6c1b990538c2dd2ece95ae427b561b6a606af8d73a179",
-      "after_sha256": "5c39f6f54b27d26606c8513e6a854ba90db0c655cad7733f4f5a6bda2d714d4f"
+      "after_sha256": "b873f2fe1f1264a53cbd17837e4d5c99d98599ea2ad8910d5c41514e7e92600a"
     },
     {
       "path": "dm/tools/tests/test_graphics_pack.py",
@@ -168,7 +168,7 @@
     },
     {
       "path": "dm/gfx/nvn/nvn_native30_idle.inc",
-      "sha256": "2d742710e0d3ae09cda1fbc502cf90fc2f9c5648d3d99e17409b8cc167d2ef88"
+      "sha256": "d6e30a6ae952c0836b166fd71635cb8036cca2ad0b6fd30a7d8da365fff7111b"
     },
     {
       "path": "dm/gfx/nvn/nvn_texture_policy.h",

@@ -3192,7 +3192,7 @@ diff --git a/dm/tools/graphics_pack.py b/dm/tools/graphics_pack.py
 +    reviewed = external and compatibility == dict(
 +        game='01007EF00011E000', build='v1114112', platform='ios', api='nvn',
 +        chain='ca8b9c5b4e34', library='b-ca8b9c5b4e34',
-+        contract='96eba33e2eb42c258a31440f16ac4ee70b34e9ff85327c4343ed523c406558b9')
++        contract='e8d029dc676a1b9f021d9a715a70e3067166f578e83364b3c77982b30254d9b2')
 +    if reviewed:
 +        compatibility['contract'] = '15159cbd3cd921139e33b962cd41cd6bf9a25c5eabc6f60377d88b2617fcdfb8'
      text = json.dumps(compatibility, sort_keys=True, separators=(',', ':')).encode()
